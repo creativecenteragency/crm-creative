@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Lead, LeadRating, LeadStatus } from '../types/database'
-import { RATING_LABELS, STATUS_LABELS, STATUS_ORDER, useDeleteLead, useUpdateLead } from '../hooks/useLeads'
+import { RATING_LABELS, STATUS_LABELS, useDeleteLead, useUpdateLead } from '../hooks/useLeads'
 import { useAuth } from '../context/AuthContext'
 import { useEmailTemplates } from '../hooks/useEmailTemplates'
 import { useLeadEmails } from '../hooks/useLeadEmails'
@@ -10,6 +10,7 @@ import { useMyWorkspaceRole, useWorkspace } from '../hooks/useAdmin'
 import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '../lib/emailTemplate'
 import { supabase } from '../lib/supabase'
 import { leadCountsForMetrics } from '../lib/leadValidity'
+import { stagesFor } from '../lib/stages'
 import { useKommoSyncState } from '../hooks/useKommoSync'
 import WhatsAppButton from './WhatsAppButton'
 
@@ -207,7 +208,7 @@ export default function LeadDrawer({
             value={status}
             onChange={(e) => setStatus(e.target.value as LeadStatus)}
           >
-            {STATUS_ORDER.map((s) => (
+            {stagesFor(workspace, [lead.status]).map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABELS[s]}
               </option>

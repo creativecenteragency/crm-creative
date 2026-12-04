@@ -1,12 +1,14 @@
 import { useMemo, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
-import { useLeads, STATUS_LABELS, STATUS_ORDER, RATING_LABELS } from '../hooks/useLeads'
-import { useWorkspaceFields } from '../hooks/useAdmin'
+import { useLeads, STATUS_LABELS, RATING_LABELS } from '../hooks/useLeads'
+import { useWorkspace, useWorkspaceFields } from '../hooks/useAdmin'
 import type { Lead } from '../types/database'
 import { leadQualityScore } from '../lib/leadQuality'
 import { monthKey } from '../lib/metrics'
 import { dedupeLeads } from '../lib/duplicates'
 import { leadCountsForMetrics } from '../lib/leadValidity'
+import { stagesFor } from '../lib/stages'
+import { originOf } from '../lib/origin'
 import { useKommoSyncState } from '../hooks/useKommoSync'
 import MonthlyTrend from '../components/metrics/MonthlyTrend'
 import CustomReport from '../components/metrics/CustomReport'
@@ -28,6 +30,7 @@ export default function MetricsPage() {
   const { data: workspaceFields } = useWorkspaceFields(workspaceId)
   const { data: kommoState } = useKommoSyncState(workspaceId)
   const validTags = kommoState?.valid_tags
+  const { data: workspace } = useWorkspace(workspaceId)
 
   // Los duplicados (mismo email o teléfono en más de un lead) se excluyen de todas las
   // métricas, quedándonos con el registro más reciente de cada uno.
@@ -57,7 +60,7 @@ export default function MetricsPage() {
           ? 100
           : 0
 
-    const byStatus = STATUS_ORDER.map((s) => ({
+    const byStatus = stagesFor(workspace, rows.map((l) => l.status)).map((s) => ({
       label: STATUS_LABELS[s],
       value: rows.filter((l) => l.status === s).length,
     }))
@@ -75,7 +78,7 @@ export default function MetricsPage() {
     // Sistema de origen del dato (formulario web vs. sincronizado desde un CRM
     // externo como Kommo) — distinto de "Fuente/canal", que es el medio
     // (WhatsApp, Instagram, Google...) independientemente de por dónde entró.
-    const byOrigin = countBy(rows, (l) => (l.external_source === 'kommo' ? 'Kommo' : 'Formulario web'))
+    const byOrigin = countBy(rows, originOf)
 
     const won = rows.filter((l) => l.status === 'ganado').length
     const lost = rows.filter((l) => l.status === 'perdido').length
@@ -100,7 +103,7 @@ export default function MetricsPage() {
       lastMonthCount,
       momChange,
     }
-  }, [dedupedLeads])
+  }, [dedupedLeads, workspace])
 
   if (isLoading) return <div className="p-8 text-sm text-slate-500">Cargando métricas…</div>
   if (error) return <div className="p-8 text-sm text-red-600">Error cargando métricas.</div>
@@ -151,7 +154,7 @@ export default function MetricsPage() {
           <BarList items={metrics.byInquiry.slice(0, 8)} />
         </Panel>
         {/* Solo tiene sentido mostrarlo cuando conviven ambos orígenes — si el
-            workspace nunca sincronizó nada externo, siempre daría 100% "Formulario web". */}
+            workspace nunca sincronizó nada externo, siempre daría 100% "Forminator (WordPress)". */}
         {metrics.byOrigin.length > 1 && (
           <Panel title="Por origen">
             <BarList items={metrics.byOrigin} />

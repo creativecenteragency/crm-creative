@@ -236,8 +236,13 @@ Deno.serve(async (req) => {
     console.error('ingest_sin_mapeo', workspace.name, 'campos recibidos:', Object.keys(flat).join(', '))
   }
 
+  // ?origin= nombra el sistema de origen cuando no es Forminator (ej. la web propia
+  // de la agencia, que es PHP). Sin el parámetro todo sigue como siempre.
+  const originLabel = new URL(req.url).searchParams.get('origin')?.trim().slice(0, 60) || null
+
   const { error: insertError } = await supabase.from('leads').insert({
     workspace_id: workspace.id,
+    ...(originLabel ? { origin_label: originLabel } : {}),
     first_name: core.first_name,
     last_name: core.last_name,
     email: core.email,

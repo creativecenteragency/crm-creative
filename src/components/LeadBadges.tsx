@@ -4,7 +4,10 @@ import { RATING_LABELS, STATUS_LABELS } from '../hooks/useLeads'
 const STATUS_COLORS: Record<LeadStatus, string> = {
   nuevo: 'bg-blue-100 text-blue-700',
   contactado: 'bg-amber-100 text-amber-700',
+  reunion: 'bg-cyan-100 text-cyan-700',
   cotizado: 'bg-purple-100 text-purple-700',
+  propuesta: 'bg-purple-100 text-purple-700',
+  negociacion: 'bg-orange-100 text-orange-700',
   ganado: 'bg-green-100 text-green-700',
   perdido: 'bg-slate-200 text-slate-600',
 }

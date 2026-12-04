@@ -6,7 +6,6 @@ import {
   useLeads,
   RATING_LABELS,
   STATUS_LABELS,
-  STATUS_ORDER,
 } from '../hooks/useLeads'
 import { useAuth } from '../context/AuthContext'
 import { useEmailTemplates } from '../hooks/useEmailTemplates'
@@ -20,6 +19,9 @@ import {
 } from '../hooks/useLeadsColumnPreferences'
 import type { Lead, LeadColumnConfig, LeadRating, LeadStatus, LeadsView } from '../types/database'
 import LeadFilterBar from '../components/LeadFilterBar'
+import NewLeadModal from '../components/NewLeadModal'
+import { STAGE_RANK, stagesFor } from '../lib/stages'
+import { normalizeOriginFilter, originOf } from '../lib/origin'
 import { RatingBadge, StatusBadge } from '../components/LeadBadges'
 import LeadCard from '../components/LeadCard'
 import LeadDrawer from '../components/LeadDrawer'
@@ -40,7 +42,6 @@ function addDays(n: number): string {
 
 type SortKey = 'created_at' | 'name' | 'contact' | 'inquiry_type' | 'source_channel' | 'quality' | 'status' | 'rating'
 
-const STATUS_RANK: Record<LeadStatus, number> = { nuevo: 0, contactado: 1, cotizado: 2, ganado: 3, perdido: 4 }
 const RATING_RANK: Record<LeadRating, number> = { malo: 0, regular: 1, bueno: 2 }
 
 function sortValue(lead: Lead, key: SortKey): string | number {
@@ -58,7 +59,7 @@ function sortValue(lead: Lead, key: SortKey): string | number {
     case 'quality':
       return leadQualityScore(lead)
     case 'status':
-      return STATUS_RANK[lead.status]
+      return STAGE_RANK[lead.status]
     case 'rating':
       return lead.rating ? RATING_RANK[lead.rating] : -1
   }
@@ -400,6 +401,10 @@ export default function LeadsPage() {
   }, [leads])
   const tagFilter = useMemo(() => new Set((view.tags ?? []).map((t) => t.toLowerCase())), [view.tags])
 
+  const [showNewLead, setShowNewLead] = useState(false)
+  const stages = useMemo(() => stagesFor(workspace, (leads ?? []).map((l) => l.status)), [workspace, leads])
+  const availableOrigins = useMemo(() => [...new Set((leads ?? []).map(originOf))].sort(), [leads])
+
   const duplicateIds = useMemo(() => {
     // Mismo universo que Métricas: los que no cuentan para métricas no participan,
     // así uno nuevo sin etiqueta válida no oculta a uno válido con el mismo contacto.
@@ -413,8 +418,7 @@ export default function LeadsPage() {
       if (!showSpam && lead.is_spam) return false
       if (statusFilter !== 'all' && lead.status !== statusFilter) return false
       if (ratingFilter !== 'all' && lead.rating !== ratingFilter) return false
-      if (originFilter === 'kommo' && lead.external_source !== 'kommo') return false
-      if (originFilter === 'form' && lead.external_source) return false
+      if (originFilter !== 'all' && originOf(lead) !== normalizeOriginFilter(originFilter)) return false
       if (tagFilter.size > 0 && !(lead.tags ?? []).some((t) => tagFilter.has(t.toLowerCase()))) return false
       if (validityFilter !== 'all') {
         const counts = leadCountsForMetrics(lead, validTags)
@@ -548,7 +552,21 @@ export default function LeadsPage() {
     <div className="p-4 sm:p-6 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-semibold text-brand-carbon">Leads</h1>
-        <p className="text-sm text-brand-gray">{filtered.length} de {leads?.length ?? 0}</p>
+        <div className="flex items-center gap-3">
+          <p className="text-sm text-brand-gray">{filtered.length} de {leads?.length ?? 0}</p>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => setShowNewLead(true)}
+              className="rounded-md bg-brand-orange px-3 py-1.5 text-sm font-semibold text-brand-carbon hover:bg-brand-orange-dark"
+            >
+              + Nuevo lead
+            </button>
+          )}
+        </div>
+        {showNewLead && workspaceId && (
+          <NewLeadModal workspaceId={workspaceId} stages={stagesFor(workspace)} onClose={() => setShowNewLead(false)} />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -625,6 +643,8 @@ export default function LeadsPage() {
         view={view}
         onChange={patchView}
         showValidity={!!kommoState}
+        stages={stages}
+        availableOrigins={availableOrigins}
         availableTags={availableTags}
         duplicateCount={duplicateIds.size}
         customPageSize={useCustomPageSize}
@@ -650,7 +670,7 @@ export default function LeadsPage() {
               onChange={(e) => setBulkStatus(e.target.value as LeadStatus)}
               className="rounded-md border border-brand-line px-2 py-1 text-sm"
             >
-              {STATUS_ORDER.map((s) => (
+              {stages.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
                 </option>

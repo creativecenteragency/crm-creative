@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { useLeads, useUpdateLead, STATUS_LABELS, STATUS_ORDER } from '../hooks/useLeads'
+import { useLeads, useUpdateLead, STATUS_LABELS } from '../hooks/useLeads'
 import type { Lead, LeadStatus } from '../types/database'
 import { RatingBadge } from '../components/LeadBadges'
 import LeadDrawer from '../components/LeadDrawer'
 import KommoKanban from '../components/KommoKanban'
 import { useWorkspace } from '../hooks/useAdmin'
 import { useKommoSyncState } from '../hooks/useKommoSync'
+import { stagesFor } from '../lib/stages'
 
 export default function KanbanPage() {
   const { workspaceId } = useParams()
@@ -26,6 +27,7 @@ export default function KanbanPage() {
   if (error) return <div className="p-8 text-sm text-red-600">Error cargando leads.</div>
 
   const visibleLeads = (leads ?? []).filter((l) => !l.is_spam)
+  const stages = stagesFor(workspace, visibleLeads.map((l) => l.status))
 
   return (
     <div className="p-4 sm:p-6 h-full flex flex-col">
@@ -58,7 +60,7 @@ export default function KanbanPage() {
         <KommoKanban leads={visibleLeads} pipelines={kommoState?.pipelines} validTags={kommoState?.valid_tags} onOpen={setSelected} />
       ) : (
       <div className="flex gap-4 overflow-x-auto flex-1">
-        {STATUS_ORDER.map((status) => {
+        {stages.map((status) => {
           const columnLeads = visibleLeads.filter((l) => l.status === status)
           return (
             <div
@@ -106,7 +108,7 @@ export default function KanbanPage() {
                       onClick={(e) => e.stopPropagation()}
                       className="mt-2 w-full text-xs rounded border border-brand-line px-1.5 py-1 md:hidden"
                     >
-                      {STATUS_ORDER.map((s) => (
+                      {stages.map((s) => (
                         <option key={s} value={s}>
                           {STATUS_LABELS[s]}
                         </option>

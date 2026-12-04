@@ -3,7 +3,7 @@ import { useUpdateWorkspace, useWorkspace } from '../hooks/useAdmin'
 import KommoSyncSection from './KommoSyncSection'
 import WorkspaceFieldMappingSection from './WorkspaceFieldMappingSection'
 
-const SOURCE_LABELS = { forminator: 'Formulario web (Forminator)', kommo: 'Kommo' } as const
+const SOURCE_LABELS = { forminator: 'Forminator (WordPress)', kommo: 'Kommo' } as const
 
 // Elige de dónde entran los leads de este cliente y muestra solo la
 // configuración que corresponde a esa fuente. Forminator y Kommo traen los datos
@@ -54,7 +54,7 @@ export default function WorkspaceLeadSourceConfig({ workspaceId }: { workspaceId
           <KommoSyncSection workspaceId={workspaceId} />
           <details className="bg-white border border-brand-line rounded-lg">
             <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-brand-carbon">
-              Formulario web (Forminator) — histórico
+              Forminator (WordPress) — histórico
             </summary>
             <div className="p-4 pt-0 space-y-6">
               <p className="text-xs text-brand-gray">

@@ -1,4 +1,12 @@
-export type LeadStatus = 'nuevo' | 'contactado' | 'cotizado' | 'ganado' | 'perdido'
+export type LeadStatus =
+  | 'nuevo'
+  | 'contactado'
+  | 'reunion'
+  | 'cotizado'
+  | 'propuesta'
+  | 'negociacion'
+  | 'ganado'
+  | 'perdido'
 export type LeadRating = 'bueno' | 'regular' | 'malo'
 export type FieldType = 'text' | 'textarea' | 'select' | 'checkbox'
 
@@ -15,6 +23,8 @@ export type Workspace = {
   // Fuente ACTIVA de leads de este cliente. Los históricos de la otra fuente
   // siguen en la misma tabla.
   lead_source: 'forminator' | 'kommo'
+  // Etapas propias, en orden. null = las clásicas (ver lib/stages).
+  stages: LeadStatus[] | null
   field_mapping: Record<string, string>
   created_at: string
 }
@@ -104,7 +114,8 @@ export type LeadsColumnPreferences = {
 export type LeadsView = {
   status: LeadStatus | 'all'
   rating: LeadRating | 'all'
-  origin: 'all' | 'form' | 'kommo'
+  // 'all' o el nombre del origen (ver lib/origin).
+  origin: string
   validity: 'all' | 'counts' | 'excluded'
   // Etiquetas de Kommo elegidas (selección múltiple; el lead entra si tiene alguna).
   tags?: string[]
@@ -139,6 +150,8 @@ export type Lead = {
   // solo Mercator). null en cualquier lead que entró por el webhook normal.
   external_source: string | null
   external_id: string | null
+  // Origen con nombre cuando no es Forminator ni Kommo (ej. 'Carga manual').
+  origin_label: string | null
   // Etiquetas del CRM externo (Kommo). [] en leads que entraron por formulario.
   tags: string[]
   // Seguimiento de origen (Kommo): solo los leads que entraron desde la web lo traen.

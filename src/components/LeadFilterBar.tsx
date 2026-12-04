@@ -1,11 +1,15 @@
 import { useState, type ReactNode } from 'react'
-import { RATING_LABELS, STATUS_LABELS, STATUS_ORDER } from '../hooks/useLeads'
-import type { LeadsView } from '../types/database'
+import { RATING_LABELS, STATUS_LABELS } from '../hooks/useLeads'
+import type { LeadStatus, LeadsView } from '../types/database'
+import { normalizeOriginFilter } from '../lib/origin'
 
 const STATUS_DOT: Record<string, string> = {
   nuevo: 'bg-blue-500',
   contactado: 'bg-amber-500',
+  reunion: 'bg-cyan-500',
   cotizado: 'bg-purple-500',
+  propuesta: 'bg-purple-500',
+  negociacion: 'bg-orange-500',
   ganado: 'bg-green-500',
   perdido: 'bg-slate-400',
 }
@@ -18,7 +22,6 @@ const RATING_DOT: Record<string, string> = {
 
 const PAGE_SIZES = [10, 25, 50, 100]
 
-const ORIGIN_LABELS: Record<string, string> = { form: 'Formulario web', kommo: 'Kommo (WhatsApp)' }
 const VALIDITY_LABELS: Record<string, string> = { counts: 'Cuentan en métricas', excluded: 'No cuentan en métricas' }
 
 // Abierto/cerrado se recuerda en este navegador; si el storage no está, arranca abierto.
@@ -94,6 +97,8 @@ export default function LeadFilterBar({
   view,
   onChange,
   showValidity,
+  stages,
+  availableOrigins,
   availableTags,
   duplicateCount,
   customPageSize,
@@ -107,6 +112,8 @@ export default function LeadFilterBar({
   view: LeadsView
   onChange: (patch: Partial<LeadsView>) => void
   showValidity: boolean
+  stages: LeadStatus[]
+  availableOrigins: string[]
   availableTags: { name: string; count: number }[]
   duplicateCount: number
   customPageSize: boolean
@@ -147,7 +154,7 @@ export default function LeadFilterBar({
   const active: string[] = []
   if (view.status !== 'all') active.push(STATUS_LABELS[view.status])
   if (view.rating !== 'all') active.push(RATING_LABELS[view.rating])
-  if (view.origin !== 'all') active.push(ORIGIN_LABELS[view.origin])
+  if (view.origin !== 'all') active.push(normalizeOriginFilter(view.origin))
   if (showValidity && view.validity !== 'all') active.push(VALIDITY_LABELS[view.validity])
   for (const t of selectedTags) active.push('Etiqueta: ' + t)
   if (view.showSpam) active.push('Con spam')
@@ -220,7 +227,7 @@ export default function LeadFilterBar({
             <Chip active={view.status === 'all'} onClick={() => onChange({ status: 'all' })}>
               Todos
             </Chip>
-            {STATUS_ORDER.map((s) => (
+            {stages.map((s) => (
               <Chip key={s} active={view.status === s} dot={STATUS_DOT[s]} onClick={() => onChange({ status: s })}>
                 {STATUS_LABELS[s]}
               </Chip>
@@ -243,17 +250,18 @@ export default function LeadFilterBar({
             ))}
           </Group>
 
-          <Group label="Origen">
-            <Chip active={view.origin === 'all'} onClick={() => onChange({ origin: 'all' })}>
-              Todos
-            </Chip>
-            <Chip active={view.origin === 'form'} onClick={() => onChange({ origin: 'form' })}>
-              Formulario web
-            </Chip>
-            <Chip active={view.origin === 'kommo'} onClick={() => onChange({ origin: 'kommo' })}>
-              Kommo (WhatsApp)
-            </Chip>
-          </Group>
+          {(availableOrigins.length > 1 || view.origin !== 'all') && (
+            <Group label="Origen">
+              <Chip active={view.origin === 'all'} onClick={() => onChange({ origin: 'all' })}>
+                Todos
+              </Chip>
+              {availableOrigins.map((o) => (
+                <Chip key={o} active={normalizeOriginFilter(view.origin) === o} onClick={() => onChange({ origin: o })}>
+                  {o}
+                </Chip>
+              ))}
+            </Group>
+          )}
 
           {showValidity && (
             <Group label="Métricas">

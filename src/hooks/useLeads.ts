@@ -97,12 +97,13 @@ export function useBulkUpdateLeads(workspaceId: string | undefined) {
 export const STATUS_LABELS: Record<LeadStatus, string> = {
   nuevo: 'Nuevo',
   contactado: 'Contactado',
+  reunion: 'Reunión',
   cotizado: 'Cotizado',
+  propuesta: 'Propuesta enviada',
+  negociacion: 'Negociación',
   ganado: 'Ganado',
   perdido: 'Perdido',
 }
-
-export const STATUS_ORDER: LeadStatus[] = ['nuevo', 'contactado', 'cotizado', 'ganado', 'perdido']
 
 export const RATING_LABELS: Record<LeadRating, string> = {
   bueno: 'Bueno',
