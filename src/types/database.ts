@@ -120,6 +120,7 @@ export type LeadInteraction = {
   user_id: string | null
   kind: 'ingreso' | 'contacto' | 'respuesta' | 'reunion' | 'propuesta' | 'seguimiento' | 'otro'
   occurred_on: string
+  channel: 'whatsapp' | 'email' | 'llamada' | 'reunion' | 'instagram' | 'linkedin' | 'otro' | null
   summary: string
   link: string | null
   source: string

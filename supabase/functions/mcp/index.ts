@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.4.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.5.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -147,7 +147,7 @@ Deno.serve(
             if (!data) throw new Error('No encontré ese lead (o no tenés acceso).')
             const { data: historial } = await supabase
               .from('lead_interactions')
-              .select('id, kind, occurred_on, summary, link')
+              .select('id, kind, channel, occurred_on, summary, link')
               .eq('lead_id', id)
               .order('occurred_on', { ascending: true })
               .limit(50)
@@ -414,6 +414,7 @@ Deno.serve(
                 .array(
                   z.object({
                     tipo: z.enum(['ingreso', 'contacto', 'respuesta', 'reunion', 'propuesta', 'seguimiento', 'otro']),
+                    canal: z.enum(['whatsapp', 'email', 'llamada', 'reunion', 'instagram', 'linkedin', 'otro']).optional().describe('Por dónde fue la interacción'),
                     fecha: FECHA,
                     resumen: z.string().min(1).max(1000),
                     enlace: z.string().url().optional(),
@@ -432,6 +433,7 @@ Deno.serve(
               lead_id: id,
               workspace_id: lead.workspace_id,
               kind: i.tipo,
+              channel: i.canal ?? null,
               occurred_on: i.fecha,
               summary: i.resumen,
               link: i.enlace ?? null,

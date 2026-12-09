@@ -13,6 +13,16 @@ const KINDS: Record<LeadInteraction['kind'], { label: string; dot: string }> = {
   otro: { label: 'Otro', dot: 'bg-slate-300' },
 }
 
+const CHANNELS: Record<NonNullable<LeadInteraction['channel']>, { label: string; cls: string }> = {
+  whatsapp: { label: 'WhatsApp', cls: 'bg-green-100 text-green-700' },
+  email: { label: 'Email', cls: 'bg-sky-100 text-sky-700' },
+  llamada: { label: 'Llamada', cls: 'bg-indigo-100 text-indigo-700' },
+  reunion: { label: 'Reunión', cls: 'bg-violet-100 text-violet-700' },
+  instagram: { label: 'Instagram', cls: 'bg-pink-100 text-pink-700' },
+  linkedin: { label: 'LinkedIn', cls: 'bg-blue-100 text-blue-700' },
+  otro: { label: 'Otro', cls: 'bg-slate-100 text-slate-600' },
+}
+
 const inputCls =
   'w-full rounded-lg border border-brand-line bg-white px-3 py-2 text-sm text-brand-carbon placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-orange/40 focus:border-brand-orange'
 
@@ -91,6 +101,7 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
   })
 
   const [kind, setKind] = useState<LeadInteraction['kind']>('contacto')
+  const [channel, setChannel] = useState<string>('')
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10))
   const [summary, setSummary] = useState('')
   const [link, setLink] = useState('')
@@ -102,6 +113,7 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
         workspace_id: lead.workspace_id,
         kind,
         occurred_on: day,
+        channel: (channel || null) as LeadInteraction['channel'],
         summary: summary.trim(),
         link: link.trim() || null,
         source: 'crm',
@@ -111,6 +123,7 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
     onSuccess: () => {
       setSummary('')
       setLink('')
+      setChannel('')
       queryClient.invalidateQueries({ queryKey: ['lead-interactions', lead.id] })
     },
   })
@@ -197,9 +210,17 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
       {part === 'timeline' && (
       <Section title="Historial de interacciones">
         <div className="mb-4 space-y-2 rounded-lg bg-brand-cream/60 p-3">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as LeadInteraction['kind'])}>
               {Object.entries(KINDS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+            <select className={inputCls} value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <option value="">Canal…</option>
+              {Object.entries(CHANNELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label}
                 </option>
@@ -229,7 +250,12 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
                 {new Date(it.occurred_on + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                 {it.source !== 'crm' && ' · Chat (IA)'}
               </p>
-              <p className="text-sm font-semibold text-brand-carbon">{KINDS[it.kind].label}</p>
+              <p className="flex items-center gap-2 text-sm font-semibold text-brand-carbon">
+                {KINDS[it.kind].label}
+                {it.channel && (
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${CHANNELS[it.channel].cls}`}>{CHANNELS[it.channel].label}</span>
+                )}
+              </p>
               <p className="whitespace-pre-wrap text-sm text-slate-600">{it.summary}</p>
               {it.link && (
                 <a href={it.link} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-orange-dark hover:underline">
