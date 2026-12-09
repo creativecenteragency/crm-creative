@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.5.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.6.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -491,6 +491,218 @@ Deno.serve(
             if (error) throw new Error(error.message)
             if (!data || !data.length) throw new Error('No se borró nada: no existe o no es tuyo.')
             return texto({ borrado: true, tipo, id })
+          }
+        )
+
+        // ---------- Cartera de clientes y oportunidades comerciales (CRM avanzado) ----------
+
+        const MONEDA = z.enum(['ARS', 'USD'])
+        const ETAPAS_OPP = ['detectada', 'propuesta', 'negociacion', 'ganada', 'perdida'] as const
+
+        function resumirCliente(c: any, abiertas: number) {
+          return {
+            id: c.id,
+            nombre: c.name,
+            estado: c.status,
+            contacto: c.contact_name,
+            email: c.email,
+            telefono: c.phone,
+            web: c.website,
+            desde: c.since,
+            baja: c.ended_on,
+            motivo_baja: c.end_reason,
+            servicios: c.services,
+            abono_mensual: c.monthly_fee,
+            moneda: c.fee_currency,
+            notas: c.notes,
+            oportunidades_abiertas: abiertas,
+          }
+        }
+
+        function resumirOpp(o: any, quien: string | null) {
+          return {
+            id: o.id,
+            titulo: o.title,
+            para: quien,
+            cliente_id: o.client_id,
+            lead_id: o.lead_id,
+            servicio: o.service,
+            monto: o.amount,
+            moneda: o.currency,
+            mensual: o.recurring,
+            etapa: o.stage,
+            cierre_estimado: o.expected_close,
+            link_propuesta: o.proposal_url,
+            proximo_paso: o.next_step,
+            motivo_perdida: o.lost_reason,
+            notas: o.notes,
+          }
+        }
+
+        server.registerTool(
+          'cartera_clientes',
+          {
+            description:
+              'Lista la cartera de clientes de la agencia (actuales, pausados y ex clientes) con servicios, abono mensual y cuántas oportunidades abiertas tiene cada uno. Es distinta de listar_clientes, que lista los workspaces del CRM. Solo en workspaces con CRM avanzado.',
+            inputSchema: z.object({
+              cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
+              estado: z.enum(['activo', 'pausado', 'ex']).optional(),
+            }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = await idDeCliente(a.cliente)
+            let q = supabase.from('clients').select('*').eq('workspace_id', ws!).order('name')
+            if (a.estado) q = q.eq('status', a.estado)
+            const { data, error } = await q
+            if (error) throw new Error(error.message)
+            const { data: opps } = await supabase.from('opportunities').select('client_id, stage').eq('workspace_id', ws!)
+            const abiertas = (id: string) => (opps ?? []).filter((o: any) => o.client_id === id && !['ganada', 'perdida'].includes(o.stage)).length
+            return texto((data ?? []).map((c: any) => resumirCliente(c, abiertas(c.id))))
+          }
+        )
+
+        server.registerTool(
+          'guardar_cliente',
+          {
+            description:
+              'Crea un cliente de la cartera (actual o ex) o, si se indica id, modifica uno existente (solo cambia los campos enviados). Para crear, nombre es obligatorio. Para dar de baja: estado "ex" con baja y motivo_baja.',
+            inputSchema: z.object({
+              cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
+              id: z.string().uuid().optional().describe('Id del cliente a modificar; omitir para crear uno nuevo'),
+              nombre: z.string().min(1).max(160).optional(),
+              estado: z.enum(['activo', 'pausado', 'ex']).optional(),
+              contacto: z.string().max(160).optional(),
+              email: z.string().max(160).optional(),
+              telefono: z.string().max(60).optional(),
+              web: z.string().max(200).optional(),
+              desde: FECHA.optional(),
+              baja: FECHA.optional(),
+              motivo_baja: z.string().max(500).optional(),
+              servicios: z.array(z.string().max(60)).max(20).optional(),
+              abono_mensual: z.number().min(0).optional(),
+              moneda: MONEDA.optional(),
+              notas: z.string().max(4000).optional(),
+              lead_id: z.string().uuid().optional().describe('Lead del que viene este cliente, si corresponde'),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const ws = await idDeCliente(a.cliente)
+            const c: Record<string, unknown> = {}
+            if (a.nombre !== undefined) c.name = a.nombre
+            if (a.estado !== undefined) c.status = a.estado
+            if (a.contacto !== undefined) c.contact_name = a.contacto
+            if (a.email !== undefined) c.email = a.email
+            if (a.telefono !== undefined) c.phone = a.telefono
+            if (a.web !== undefined) c.website = a.web
+            if (a.desde !== undefined) c.since = a.desde
+            if (a.baja !== undefined) c.ended_on = a.baja
+            if (a.motivo_baja !== undefined) c.end_reason = a.motivo_baja
+            if (a.servicios !== undefined) c.services = a.servicios
+            if (a.abono_mensual !== undefined) c.monthly_fee = a.abono_mensual
+            if (a.moneda !== undefined) c.fee_currency = a.moneda
+            if (a.notas !== undefined) c.notes = a.notas
+            if (a.lead_id !== undefined) c.lead_id = a.lead_id
+            if (a.id) {
+              if (!Object.keys(c).length) throw new Error('No indicaste ningún campo para cambiar.')
+              const { data, error } = await supabase.from('clients').update(c).eq('id', a.id).eq('workspace_id', ws!).select('id')
+              if (error) throw new Error(error.message)
+              if (!data || !data.length) throw new Error('No encontré ese cliente en ' + a.cliente + '.')
+              return texto({ id: a.id, actualizado: Object.keys(c) })
+            }
+            if (!a.nombre) throw new Error('Para crear un cliente hace falta el nombre.')
+            const { data, error } = await supabase.from('clients').insert({ ...c, workspace_id: ws }).select('id').single()
+            if (error) throw new Error(error.message)
+            return texto({ id: data.id, creado: a.nombre })
+          }
+        )
+
+        server.registerTool(
+          'listar_oportunidades',
+          {
+            description:
+              'Lista las oportunidades comerciales (propuestas con monto, servicio y etapa), de clientes actuales o de leads. Etapas: detectada, propuesta, negociacion, ganada, perdida. Por defecto trae solo las abiertas.',
+            inputSchema: z.object({
+              cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
+              etapa: z.enum(ETAPAS_OPP).optional(),
+              incluir_cerradas: z.boolean().optional().describe('true para incluir ganadas y perdidas'),
+            }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = await idDeCliente(a.cliente)
+            let q = supabase.from('opportunities').select('*').eq('workspace_id', ws!).order('created_at', { ascending: false })
+            if (a.etapa) q = q.eq('stage', a.etapa)
+            else if (!a.incluir_cerradas) q = q.not('stage', 'in', '(ganada,perdida)')
+            const { data, error } = await q
+            if (error) throw new Error(error.message)
+            const { data: cls } = await supabase.from('clients').select('id, name').eq('workspace_id', ws!)
+            const { data: lds } = await supabase.from('leads').select('id, first_name, last_name').in('id', (data ?? []).map((o: any) => o.lead_id).filter(Boolean))
+            const quien = (o: any) => {
+              if (o.client_id) return (cls ?? []).find((c: any) => c.id === o.client_id)?.name ?? null
+              const l = (lds ?? []).find((x: any) => x.id === o.lead_id)
+              return l ? [l.first_name, l.last_name].filter(Boolean).join(' ') + ' (lead)' : null
+            }
+            return texto((data ?? []).map((o: any) => resumirOpp(o, quien(o))))
+          }
+        )
+
+        server.registerTool(
+          'guardar_oportunidad',
+          {
+            description:
+              'Crea una oportunidad comercial o, si se indica id, la modifica (solo cambia los campos enviados). Para crear hace falta titulo y a quién va dirigida: cliente_id (cliente de la cartera) o lead_id. Al pasar a ganada/perdida se registra el cierre.',
+            inputSchema: z.object({
+              cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
+              id: z.string().uuid().optional().describe('Id de la oportunidad a modificar; omitir para crear'),
+              titulo: z.string().min(1).max(200).optional(),
+              cliente_id: z.string().uuid().optional().describe('Id del cliente de la cartera (ver cartera_clientes)'),
+              lead_id: z.string().uuid().optional(),
+              servicio: z.string().max(120).optional(),
+              monto: z.number().min(0).optional(),
+              moneda: MONEDA.optional(),
+              mensual: z.boolean().optional().describe('true si el monto es un abono mensual'),
+              etapa: z.enum(ETAPAS_OPP).optional(),
+              cierre_estimado: FECHA.optional(),
+              link_propuesta: z.string().max(400).optional(),
+              proximo_paso: z.string().max(500).optional(),
+              motivo_perdida: z.string().max(500).optional(),
+              notas: z.string().max(4000).optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const ws = await idDeCliente(a.cliente)
+            const o: Record<string, unknown> = {}
+            if (a.titulo !== undefined) o.title = a.titulo
+            if (a.cliente_id !== undefined) o.client_id = a.cliente_id
+            if (a.lead_id !== undefined) o.lead_id = a.lead_id
+            if (a.servicio !== undefined) o.service = a.servicio
+            if (a.monto !== undefined) o.amount = a.monto
+            if (a.moneda !== undefined) o.currency = a.moneda
+            if (a.mensual !== undefined) o.recurring = a.mensual
+            if (a.etapa !== undefined) {
+              o.stage = a.etapa
+              o.closed_at = a.etapa === 'ganada' || a.etapa === 'perdida' ? new Date().toISOString() : null
+            }
+            if (a.cierre_estimado !== undefined) o.expected_close = a.cierre_estimado
+            if (a.link_propuesta !== undefined) o.proposal_url = a.link_propuesta
+            if (a.proximo_paso !== undefined) o.next_step = a.proximo_paso
+            if (a.motivo_perdida !== undefined) o.lost_reason = a.motivo_perdida
+            if (a.notas !== undefined) o.notes = a.notas
+            if (a.id) {
+              if (!Object.keys(o).length) throw new Error('No indicaste ningún campo para cambiar.')
+              const { data, error } = await supabase.from('opportunities').update(o).eq('id', a.id).eq('workspace_id', ws!).select('id')
+              if (error) throw new Error(error.message)
+              if (!data || !data.length) throw new Error('No encontré esa oportunidad en ' + a.cliente + '.')
+              return texto({ id: a.id, actualizado: Object.keys(o) })
+            }
+            if (!a.titulo) throw new Error('Para crear una oportunidad hace falta el titulo.')
+            if (!a.cliente_id && !a.lead_id) throw new Error('Indicá a quién va dirigida: cliente_id o lead_id.')
+            const { data, error } = await supabase.from('opportunities').insert({ ...o, workspace_id: ws }).select('id').single()
+            if (error) throw new Error(error.message)
+            return texto({ id: data.id, creada: a.titulo })
           }
         )
 
