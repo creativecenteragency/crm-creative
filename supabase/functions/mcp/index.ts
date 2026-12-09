@@ -77,8 +77,8 @@ Deno.serve(
           if (!elegido) {
             throw new Error(
               parciales.length > 1
-                ? `Hay varios clientes que coinciden con "${nombre}": ${parciales.map((c: any) => c.name).join(', ')}. Indicá cuál.`
-                : `No encontré el cliente "${nombre}". Clientes disponibles: ${todos.map((c: any) => c.name).join(', ')}.`
+                ? 'Hay varios clientes que coinciden con "' + nombre + '": ' + parciales.map((c: any) => c.name).join(', ') + '. Indicá cuál.'
+                : 'No encontré el cliente "' + nombre + '". Clientes disponibles: ' + todos.map((c: any) => c.name).join(', ') + '.'
             )
           }
           return elegido.id as string
@@ -123,7 +123,7 @@ Deno.serve(
             if (estado) query = query.eq('status', estado)
             if (q) {
               const t = q.replace(/[,()%*]/g, ' ').trim()
-              query = query.or(`first_name.ilike.%${t}%,last_name.ilike.%${t}%,email.ilike.%${t}%,phone.ilike.%${t}%,message.ilike.%${t}%`)
+              query = query.or(['first_name', 'last_name', 'email', 'phone', 'message'].map((c) => c + '.ilike.%' + t + '%').join(','))
             }
             const { data, error } = await query
             if (error) throw new Error(error.message)
