@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLeads, useUpdateLead, STATUS_LABELS } from '../hooks/useLeads'
 import type { Lead, LeadStatus } from '../types/database'
-import { RatingBadge } from '../components/LeadBadges'
+import { KanbanCardFields, KanbanFieldsMenu, useKanbanFields } from '../lib/kanbanFields'
 import LeadDrawer from '../components/LeadDrawer'
 import KommoKanban from '../components/KommoKanban'
 import { useWorkspace } from '../hooks/useAdmin'
@@ -16,6 +16,7 @@ export default function KanbanPage() {
   const [selected, setSelected] = useState<Lead | null>(null)
   const [dragOverStatus, setDragOverStatus] = useState<LeadStatus | null>(null)
   const { data: workspace } = useWorkspace(workspaceId)
+  const cardFields = useKanbanFields(workspaceId)
   const { data: kommoState } = useKommoSyncState(workspaceId)
   // Con Kommo como fuente, el tablero por defecto refleja las etapas de Kommo; el de
   // estados propios del CRM (Nuevo → Ganado) sigue disponible con el selector.
@@ -55,6 +56,7 @@ export default function KanbanPage() {
             ))}
           </div>
         )}
+        {!showKommo && <KanbanFieldsMenu fields={cardFields.fields} onToggle={cardFields.toggle} onReset={cardFields.reset} />}
       </div>
       {showKommo ? (
         <KommoKanban leads={visibleLeads} pipelines={kommoState?.pipelines} validTags={kommoState?.valid_tags} onOpen={setSelected} />
@@ -96,10 +98,7 @@ export default function KanbanPage() {
                     <p className="font-medium text-brand-carbon">
                       {lead.first_name} {lead.last_name}
                     </p>
-                    <p className="text-xs text-slate-500 mt-0.5">{lead.inquiry_type}</p>
-                    <div className="mt-2">
-                      <RatingBadge rating={lead.rating} />
-                    </div>
+                    <KanbanCardFields lead={lead} fields={cardFields.fields} />
                     {/* El drag-and-drop es HTML5 nativo y no funciona por touch;
                         en mobile cambiamos el estado con este select en su lugar. */}
                     <select
