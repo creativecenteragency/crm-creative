@@ -137,7 +137,7 @@ export type LeadNote = {
   created_at: string
 }
 
-export type ClientStatus = 'activo' | 'finalizado' | 'no_activo' | 'baja'
+export type ClientStatus = 'activa' | 'recurrente' | 'en_trabajo' | 'finalizado' | 'no_activo' | 'baja'
 export type ClientAudience = 'B2C' | 'B2B' | 'B2C/B2B'
 export type Currency = 'ARS' | 'USD'
 

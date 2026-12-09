@@ -7,10 +7,11 @@ import { useAuth } from '../context/AuthContext'
 import type { Client, ClientStatus, Opportunity } from '../types/database'
 import ClientModal from '../components/ClientModal'
 import OpportunityModal from '../components/OpportunityModal'
-import { CLIENT_STATUS_LABEL, CLIENT_STATUS_STYLE } from '../lib/clientFields'
+import { CLIENT_STATUS_LABEL, CLIENT_STATUS_STYLE, CURRENT_STATUSES } from '../lib/clientFields'
 
-const TABS: { key: ClientStatus | 'todos'; label: string }[] = [
-  { key: 'activo', label: 'Activos' },
+type Tab = 'vigentes' | ClientStatus | 'todos'
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'vigentes', label: 'Vigentes' },
   { key: 'finalizado', label: 'Trabajo finalizado' },
   { key: 'no_activo', label: 'No activos' },
   { key: 'baja', label: 'Bajas' },
@@ -37,7 +38,7 @@ export default function ClientsPage() {
   const { data: clients = [], isLoading } = useClients(workspaceId)
   const { data: opps = [] } = useOpportunities(workspaceId)
   const { data: leads = [] } = useLeads(workspaceId)
-  const [tab, setTab] = useState<ClientStatus | 'todos'>('activo')
+  const [tab, setTab] = useState<Tab>('vigentes')
   const [search, setSearch] = useState('')
   const [industryFilter, setIndustryFilter] = useState('')
   const [editing, setEditing] = useState<Client | 'new' | null>(null)
@@ -51,14 +52,17 @@ export default function ClientsPage() {
   const industries = useMemo(() => [...new Set(clients.flatMap((c) => c.industries))].sort(), [clients])
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { todos: clients.length, activo: 0, finalizado: 0, no_activo: 0, baja: 0 }
-    for (const x of clients) c[x.status]++
+    const c: Record<string, number> = { todos: clients.length, vigentes: 0, finalizado: 0, no_activo: 0, baja: 0 }
+    for (const x of clients) {
+      c[x.status] = (c[x.status] ?? 0) + 1
+      if (CURRENT_STATUSES.includes(x.status)) c.vigentes++
+    }
     return c
   }, [clients])
 
   const mrr = useMemo(() => {
     const t = { ARS: 0, USD: 0 }
-    for (const c of clients) if (c.status === 'activo' && c.monthly_fee) t[c.fee_currency] += Number(c.monthly_fee)
+    for (const c of clients) if (CURRENT_STATUSES.includes(c.status) && c.monthly_fee) t[c.fee_currency] += Number(c.monthly_fee)
     return t
   }, [clients])
 
@@ -66,7 +70,7 @@ export default function ClientsPage() {
   const candidates = clients.filter(isFeeCandidate).length
 
   const shown = clients.filter((c) => {
-    if (tab !== 'todos' && c.status !== tab) return false
+    if (tab === 'vigentes' ? !CURRENT_STATUSES.includes(c.status) : tab !== 'todos' && c.status !== tab) return false
     if (industryFilter && !c.industries.includes(industryFilter)) return false
     const q = search.trim().toLowerCase()
     if (!q) return true
@@ -88,9 +92,9 @@ export default function ClientsPage() {
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Clientes activos" value={String(counts.activo)} />
+        <Kpi label="Clientes vigentes" value={String(counts.vigentes)} />
         <Kpi
-          label="Abono mensual (activos)"
+          label="Abono mensual (vigentes)"
           value={[mrr.ARS ? formatMoney(mrr.ARS, 'ARS') : '', mrr.USD ? formatMoney(mrr.USD, 'USD') : ''].filter(Boolean).join(' + ') || '—'}
         />
         <Kpi label="Con propuesta activa" value={String(withOpen)} accent />

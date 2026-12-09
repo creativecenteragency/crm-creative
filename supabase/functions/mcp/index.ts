@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.6.1' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.6.2' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -549,7 +549,7 @@ Deno.serve(
               'Lista la cartera de clientes de la agencia (actuales, con trabajo finalizado, no activos y bajas) con industria, público, servicios con fee, servicios one shot, abono mensual y cuántas oportunidades abiertas tiene cada uno. Es distinta de listar_clientes, que lista los workspaces del CRM. Solo en workspaces con CRM avanzado.',
             inputSchema: z.object({
               cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
-              estado: z.enum(['activo', 'finalizado', 'no_activo', 'baja']).optional().describe('activo, finalizado (Trabajo finalizado), no_activo, baja (Baja definitiva)'),
+              estado: z.enum(['activa', 'recurrente', 'en_trabajo', 'finalizado', 'no_activo', 'baja']).optional().describe('activa, recurrente, en_trabajo, finalizado (Trabajo finalizado), no_activo, baja (Baja definitiva)'),
             }),
             annotations: { readOnlyHint: true },
           },
@@ -569,12 +569,12 @@ Deno.serve(
           'guardar_cliente',
           {
             description:
-              'Crea un cliente de la cartera o, si se indica id, modifica uno existente (solo cambia los campos enviados). Para crear, nombre es obligatorio. Estados: activo, finalizado (trabajo finalizado), no_activo, baja (baja definitiva; con baja y motivo_baja). Servicios con fee = recurrentes (Meta Ads, Google Ads, Redes orgánicas...); servicios one shot = proyectos puntuales (Tienda Online, Piezas gráficas, Manual de Marca, Diseño de Logo, Desarrollo Web, Landing...).',
+              'Crea un cliente de la cartera o, si se indica id, modifica uno existente (solo cambia los campos enviados). Para crear, nombre es obligatorio. Estados: activa, recurrente, en_trabajo, finalizado (trabajo finalizado), no_activo, baja (baja definitiva; con baja y motivo_baja). Servicios con fee = recurrentes (Meta Ads, Google Ads, Redes orgánicas...); servicios one shot = proyectos puntuales (Tienda Online, Piezas gráficas, Manual de Marca, Diseño de Logo, Desarrollo Web, Landing...).',
             inputSchema: z.object({
               cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
               id: z.string().uuid().optional().describe('Id del cliente a modificar; omitir para crear uno nuevo'),
               nombre: z.string().min(1).max(160).optional(),
-              estado: z.enum(['activo', 'finalizado', 'no_activo', 'baja']).optional(),
+              estado: z.enum(['activa', 'recurrente', 'en_trabajo', 'finalizado', 'no_activo', 'baja']).optional(),
               industrias: z.array(z.string().max(60)).max(10).optional(),
               publico: z.enum(['B2C', 'B2B', 'B2C/B2B']).optional(),
               servicios_fee: z.array(z.string().max(60)).max(20).optional(),

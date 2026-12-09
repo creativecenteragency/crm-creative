@@ -439,7 +439,7 @@ export default function LeadDrawer({
                     phone: lead.phone,
                     website: p.website || null,
                     lead_id: lead.id,
-                    status: 'activo',
+                    status: 'activa',
                     since: new Date().toLocaleDateString('en-CA'),
                   })
                 }}

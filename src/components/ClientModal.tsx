@@ -34,7 +34,7 @@ export default function ClientModal({
   const [email, setEmail] = useState(client?.email ?? '')
   const [phone, setPhone] = useState(client?.phone ?? '')
   const [website, setWebsite] = useState(client?.website ?? '')
-  const [status, setStatus] = useState<ClientStatus>(client?.status ?? 'activo')
+  const [status, setStatus] = useState<ClientStatus>(client?.status ?? 'activa')
   const [since, setSince] = useState(client?.since ?? '')
   const [endedOn, setEndedOn] = useState(client?.ended_on ?? '')
   const [endReason, setEndReason] = useState(client?.end_reason ?? '')
