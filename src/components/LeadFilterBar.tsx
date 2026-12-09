@@ -201,14 +201,17 @@ export default function LeadFilterBar({
           ) : saved ? (
             <span className="text-xs text-green-700">✓ Vista guardada</span>
           ) : null}
+          {(active.length > 0 || dirty || saved) && (
           <button
             type="button"
             onClick={onReset}
             className="rounded-md border border-brand-line px-3 py-1.5 text-xs font-medium text-brand-gray hover:bg-brand-cream"
             title="Volver a los filtros por defecto y borrar tu vista guardada"
           >
-            ↺ Restablecer
+            Restablecer
           </button>
+          )}
+          {(dirty || saving) && (
           <button
             type="button"
             onClick={onSave}
@@ -216,8 +219,9 @@ export default function LeadFilterBar({
             className="rounded-md bg-brand-orange px-3 py-1.5 text-xs font-semibold text-brand-carbon hover:bg-brand-orange-dark disabled:opacity-40"
             title="Guardar estos filtros y orden como tu vista de esta lista"
           >
-            {saving ? 'Guardando…' : '💾 Guardar vista'}
+            {saving ? 'Guardando…' : 'Guardar vista'}
           </button>
+          )}
         </div>
       </div>
 

@@ -40,6 +40,27 @@ function addDays(n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+function companyOf(lead: Lead): string | null {
+  const extra = (lead.extra ?? {}) as Record<string, string>
+  return lead.profile?.company ?? extra.Empresa ?? extra.empresa ?? null
+}
+
+function initialsOf(lead: Lead): string {
+  const base = companyOf(lead) || `${lead.first_name ?? ''} ${lead.last_name ?? ''}`
+  return (
+    base
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase())
+      .join('') || '·'
+  )
+}
+
+function localToday(): string {
+  return new Date().toLocaleDateString('en-CA')
+}
+
 type SortKey = 'created_at' | 'name' | 'contact' | 'inquiry_type' | 'source_channel' | 'quality' | 'status' | 'rating'
 
 const RATING_RANK: Record<LeadRating, number> = { malo: 0, regular: 1, bueno: 2 }
@@ -186,6 +207,23 @@ const CORE_COLUMNS: ColumnDef[] = [
     sortKey: 'rating',
     render: (lead) => <RatingBadge rating={lead.rating} />,
   },
+  {
+    key: 'next_contact',
+    label: 'Próx. contacto',
+    cellClassName: 'whitespace-nowrap',
+    render: (lead) => {
+      if (!lead.next_contact_at) return <span className="text-slate-300">—</span>
+      const d = lead.next_contact_at.slice(0, 10)
+      const closed = lead.status === 'ganado' || lead.status === 'perdido'
+      const overdue = !closed && d < localToday()
+      return (
+        <span className={overdue ? 'font-medium text-red-600' : closed ? 'text-slate-400' : 'text-slate-600'}>
+          {new Date(d + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })}
+          {overdue && ' · vencido'}
+        </span>
+      )
+    },
+  },
 ]
 
 export default function LeadsPage() {
@@ -285,7 +323,12 @@ export default function LeadsPage() {
           ? {
               ...c,
               render: (lead: Lead) => (
-                <>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-carbon text-[11px] font-semibold text-brand-orange">
+                    {initialsOf(lead)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate">
                   {lead.first_name} {lead.last_name}
                   {lead.is_spam && <span className="ml-2 text-xs text-red-500">spam</span>}
                   {!leadCountsForMetrics(lead, validTags) && (
@@ -296,7 +339,10 @@ export default function LeadsPage() {
                       no cuenta en métricas
                     </span>
                   )}
-                </>
+                    </div>
+                    {companyOf(lead) && <div className="truncate text-xs font-normal text-slate-400">{companyOf(lead)}</div>}
+                  </div>
+                </div>
               ),
             }
           : c
@@ -548,17 +594,29 @@ export default function LeadsPage() {
   if (isLoading) return <div className="p-8 text-sm text-slate-500">Cargando leads…</div>
   if (error) return <div className="p-8 text-sm text-red-600">Error cargando leads.</div>
 
+  const stageCounts = new Map<string, number>()
+  let totalNonSpam = 0
+  for (const l of leads ?? []) {
+    if (l.is_spam) continue
+    totalNonSpam++
+    stageCounts.set(l.status, (stageCounts.get(l.status) ?? 0) + 1)
+  }
+
   return (
     <div className="p-4 sm:p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-brand-carbon">Leads</h1>
+        <div>
+          <h1 className="font-display text-2xl font-semibold text-brand-carbon">Leads</h1>
+          <p className="text-sm text-brand-gray">
+            {filtered.length === (leads?.length ?? 0) ? `${filtered.length} leads` : `${filtered.length} de ${leads?.length ?? 0} leads`}
+          </p>
+        </div>
         <div className="flex items-center gap-3">
-          <p className="text-sm text-brand-gray">{filtered.length} de {leads?.length ?? 0}</p>
           {canDelete && (
             <button
               type="button"
               onClick={() => setShowNewLead(true)}
-              className="rounded-md bg-brand-orange px-3 py-1.5 text-sm font-semibold text-brand-carbon hover:bg-brand-orange-dark"
+              className="rounded-lg bg-brand-orange px-4 py-2 text-sm font-semibold text-brand-carbon shadow-sm hover:bg-brand-orange-dark"
             >
               + Nuevo lead
             </button>
@@ -574,13 +632,13 @@ export default function LeadsPage() {
           placeholder="Buscar por nombre, email, consulta, empresa…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="rounded-md border border-brand-line px-3 py-1.5 text-sm min-w-56 flex-1 max-w-md focus:outline-none focus:ring-2 focus:ring-brand-orange/40"
+          className="rounded-lg border border-brand-line bg-white px-3.5 py-2 text-sm min-w-56 flex-1 max-w-md shadow-sm focus:border-brand-orange focus:outline-none focus:ring-2 focus:ring-brand-orange/30"
         />
         <div className="relative hidden md:block">
           <button
             type="button"
             onClick={() => setShowColumnsMenu((v) => !v)}
-            className="rounded-md border border-brand-line px-3 py-1.5 text-sm hover:bg-brand-cream"
+            className="rounded-lg border border-brand-line bg-white px-3.5 py-2 text-sm shadow-sm hover:bg-brand-cream"
           >
             Columnas
           </button>
@@ -637,6 +695,22 @@ export default function LeadsPage() {
           )}
         </div>
 
+      </div>
+
+      <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-brand-line px-1">
+        {[{ key: 'all' as const, label: 'Todos', n: totalNonSpam }, ...stages.map((s) => ({ key: s, label: STATUS_LABELS[s], n: stageCounts.get(s) ?? 0 }))].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => patchView({ status: t.key })}
+            className={`-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2 text-sm font-medium transition-colors ${
+              statusFilter === t.key ? 'border-brand-orange text-brand-carbon' : 'border-transparent text-brand-gray hover:text-brand-carbon'
+            }`}
+          >
+            {t.label}
+            <span className={`rounded-full px-1.5 text-xs ${statusFilter === t.key ? 'bg-brand-orange/20 text-brand-carbon' : 'bg-slate-100 text-slate-500'}`}>{t.n}</span>
+          </button>
+        ))}
       </div>
 
       <LeadFilterBar
@@ -797,9 +871,9 @@ export default function LeadsPage() {
         </div>
       )}
 
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-brand-line bg-white">
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-brand-line bg-white shadow-sm">
         <table className="w-full text-sm">
-          <thead className="bg-brand-cream text-left text-xs font-medium text-brand-gray uppercase">
+          <thead className="bg-brand-cream/70 text-left text-[11px] font-semibold uppercase tracking-wider text-brand-gray">
             <tr>
               <th className="px-4 py-2.5 w-8">
                 <input type="checkbox" checked={allFilteredSelected} onChange={toggleAll} />
@@ -825,13 +899,13 @@ export default function LeadsPage() {
               <tr
                 key={lead.id}
                 onClick={() => setSelected(lead)}
-                className="cursor-pointer hover:bg-slate-50"
+                className="cursor-pointer transition-colors hover:bg-brand-cream/50"
               >
                 <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" checked={selectedIds.has(lead.id)} onChange={() => toggleOne(lead.id)} />
                 </td>
                 {visibleColumns.map((col) => (
-                  <td key={col.key} className={`px-4 py-2.5 ${col.cellClassName ?? ''}`}>
+                  <td key={col.key} className={`px-4 py-3 ${col.cellClassName ?? ''}`}>
                     {col.render(lead)}
                   </td>
                 ))}
