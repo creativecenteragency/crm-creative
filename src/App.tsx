@@ -9,6 +9,8 @@ import OAuthConsent from './pages/OAuthConsent'
 import TodayPage from './pages/TodayPage'
 import LeadsPage from './pages/LeadsPage'
 import KanbanPage from './pages/KanbanPage'
+import ClientsPage from './pages/ClientsPage'
+import OpportunitiesPage from './pages/OpportunitiesPage'
 import MetricsPage from './pages/MetricsPage'
 import FollowUpsPage from './pages/FollowUpsPage'
 import TemplatesPage from './pages/TemplatesPage'
@@ -63,6 +65,28 @@ export default function App() {
           <ProtectedRoute>
             <Layout>
               <LeadsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/w/:workspaceId/clientes"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <ClientsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/w/:workspaceId/oportunidades"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <OpportunitiesPage />
             </Layout>
           </ProtectedRoute>
         }

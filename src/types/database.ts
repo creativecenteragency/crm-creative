@@ -137,6 +137,53 @@ export type LeadNote = {
   created_at: string
 }
 
+export type ClientStatus = 'activo' | 'pausado' | 'ex'
+export type Currency = 'ARS' | 'USD'
+
+export type Client = {
+  id: string
+  workspace_id: string
+  lead_id: string | null
+  name: string
+  contact_name: string | null
+  email: string | null
+  phone: string | null
+  website: string | null
+  status: ClientStatus
+  since: string | null
+  ended_on: string | null
+  end_reason: string | null
+  services: string[]
+  monthly_fee: number | null
+  fee_currency: Currency
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type OpportunityStage = 'detectada' | 'propuesta' | 'negociacion' | 'ganada' | 'perdida'
+
+export type Opportunity = {
+  id: string
+  workspace_id: string
+  client_id: string | null
+  lead_id: string | null
+  title: string
+  service: string | null
+  amount: number | null
+  currency: Currency
+  recurring: boolean
+  stage: OpportunityStage
+  expected_close: string | null
+  proposal_url: string | null
+  next_step: string | null
+  lost_reason: string | null
+  notes: string | null
+  closed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type LeadColumnConfig = { key: string; visible: boolean }
 
 export type LeadsColumnPreferences = {
@@ -274,6 +321,18 @@ export type Database = {
         Row: LeadInteraction
         Insert: Partial<LeadInteraction> & { lead_id: string; workspace_id: string; summary: string }
         Update: Partial<LeadInteraction>
+        Relationships: []
+      }
+      clients: {
+        Row: Client
+        Insert: Partial<Client> & { workspace_id: string; name: string }
+        Update: Partial<Client>
+        Relationships: []
+      }
+      opportunities: {
+        Row: Opportunity
+        Insert: Partial<Opportunity> & { workspace_id: string; title: string }
+        Update: Partial<Opportunity>
         Relationships: []
       }
       lead_notes: {

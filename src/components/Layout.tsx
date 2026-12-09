@@ -7,7 +7,7 @@ import { useWorkspaceBranding } from '../hooks/useWorkspaceBranding'
 import { usePushSubscription } from '../hooks/usePushSubscription'
 import type { Workspace } from '../types/database'
 import BrandMark from './BrandMark'
-import { IconBell, IconBriefcase, IconHome, IconChart, IconClock, IconColumns, IconLogOut, IconMail, IconSliders, IconUsers } from './Icons'
+import { IconBell, IconBriefcase, IconHome, IconChart, IconClock, IconColumns, IconLogOut, IconMail, IconSliders, IconTarget, IconUsers } from './Icons'
 
 function dueFollowUpsCount(leads: ReturnType<typeof useLeads>['data']): number {
   if (!leads) return 0
@@ -206,6 +206,17 @@ export default function Layout({ children }: { children: ReactNode }) {
                 Seguimientos
               </NavItem>
             </NavGroup>
+
+            {currentWorkspace.crm_mode === 'advanced' && (
+              <NavGroup title="Comercial">
+                <NavItem to={`${base}/clientes`} icon={<IconBriefcase />}>
+                  Clientes
+                </NavItem>
+                <NavItem to={`${base}/oportunidades`} icon={<IconTarget />}>
+                  Oportunidades
+                </NavItem>
+              </NavGroup>
+            )}
 
             <NavGroup title="Análisis">
               <NavItem to={`${base}/metrics`} icon={<IconChart />}>

@@ -15,6 +15,7 @@ import LeadAdvanced from './LeadAdvanced'
 import { stagesFor } from '../lib/stages'
 import { useKommoSyncState } from '../hooks/useKommoSync'
 import WhatsAppButton from './WhatsAppButton'
+import { useClients, useSaveClient } from '../hooks/useClients'
 
 function addDays(n: number): string {
   const d = new Date()
@@ -53,6 +54,9 @@ export default function LeadDrawer({
   const { data: branding } = useWorkspaceBranding(lead.workspace_id)
   const { data: workspace } = useWorkspace(lead.workspace_id)
   const advanced = workspace?.crm_mode === 'advanced'
+  const { data: clientList } = useClients(advanced ? lead.workspace_id : undefined)
+  const saveClient = useSaveClient(lead.workspace_id)
+  const existingClient = clientList?.find((c) => c.lead_id === lead.id)
   const [tab, setTab] = useState('ficha')
   const { data: kommoState } = useKommoSyncState(lead.workspace_id)
   const countsForMetrics = leadCountsForMetrics(lead, kommoState?.valid_tags)
@@ -418,6 +422,33 @@ export default function LeadDrawer({
           </button>
           {justSaved && !dirty && !updateLead.isPending && <span className="text-xs text-green-600">Guardado ✓</span>}
           {updateLead.isError && <span className="text-xs text-red-600">Error al guardar.</span>}
+          {advanced && lead.status === 'ganado' && (
+            existingClient ? (
+              <span className="text-xs text-green-700">Ya es cliente ✓</span>
+            ) : (
+              <button
+                type="button"
+                disabled={saveClient.isPending}
+                onClick={async () => {
+                  const p = (lead.profile ?? {}) as { company?: string; website?: string; needs?: string[] }
+                  const person = `${lead.first_name ?? ''} ${lead.last_name ?? ''}`.trim()
+                  await saveClient.mutateAsync({
+                    name: p.company || person || 'Cliente',
+                    contact_name: person || null,
+                    email: lead.email,
+                    phone: lead.phone,
+                    website: p.website || null,
+                    lead_id: lead.id,
+                    status: 'activo',
+                    since: new Date().toLocaleDateString('en-CA'),
+                  })
+                }}
+                className="rounded-md border border-green-600 px-3 py-2 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50"
+              >
+                {saveClient.isPending ? 'Creando…' : 'Convertir en cliente'}
+              </button>
+            )
+          )}
           {canDelete && (
             <button
               onClick={handleDeleteLead}
