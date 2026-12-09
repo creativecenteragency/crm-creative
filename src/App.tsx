@@ -6,6 +6,7 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import SetPassword from './pages/SetPassword'
 import OAuthConsent from './pages/OAuthConsent'
+import TodayPage from './pages/TodayPage'
 import LeadsPage from './pages/LeadsPage'
 import KanbanPage from './pages/KanbanPage'
 import MetricsPage from './pages/MetricsPage'
@@ -20,7 +21,7 @@ import WorkspaceSettings from './pages/admin/WorkspaceSettings'
 function Home() {
   const { profile, workspaces, loading } = useAuth()
   if (loading) return <div className="p-8 text-sm text-slate-500">Cargando…</div>
-  if (workspaces.length > 0) return <Navigate to={`/w/${workspaces[0].id}/leads`} replace />
+  if (workspaces.length > 0) return <Navigate to={`/w/${workspaces[0].id}/hoy`} replace />
   if (profile?.is_master) return <Navigate to="/admin" replace />
   return <div className="p-8 text-sm text-slate-500">Todavía no tenés ningún cliente asignado.</div>
 }
@@ -40,6 +41,17 @@ export default function App() {
           <ProtectedRoute>
             <Layout>
               <Home />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/w/:workspaceId/hoy"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <TodayPage />
             </Layout>
           </ProtectedRoute>
         }

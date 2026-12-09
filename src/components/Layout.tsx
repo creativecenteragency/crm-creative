@@ -7,7 +7,7 @@ import { useWorkspaceBranding } from '../hooks/useWorkspaceBranding'
 import { usePushSubscription } from '../hooks/usePushSubscription'
 import type { Workspace } from '../types/database'
 import BrandMark from './BrandMark'
-import { IconBell, IconBriefcase, IconChart, IconClock, IconColumns, IconLogOut, IconMail, IconSliders, IconUsers } from './Icons'
+import { IconBell, IconBriefcase, IconHome, IconChart, IconClock, IconColumns, IconLogOut, IconMail, IconSliders, IconUsers } from './Icons'
 
 function dueFollowUpsCount(leads: ReturnType<typeof useLeads>['data']): number {
   if (!leads) return 0
@@ -175,7 +175,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               aria-label="Cliente"
               className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white focus:border-brand-orange focus:outline-none focus:ring-1 focus:ring-brand-orange"
               value={workspaceId ?? ''}
-              onChange={(e) => navigate(`/w/${e.target.value}/leads`)}
+              onChange={(e) => navigate(`/w/${e.target.value}/hoy`)}
             >
               {workspaces.map((w) => (
                 <option key={w.id} value={w.id} className="text-brand-carbon">
@@ -193,6 +193,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             </div>
 
             <NavGroup title="Trabajo diario">
+              <NavItem to={`${base}/hoy`} icon={<IconHome />}>
+                Hoy
+              </NavItem>
               <NavItem to={`${base}/leads`} icon={<IconUsers />}>
                 Leads
               </NavItem>
