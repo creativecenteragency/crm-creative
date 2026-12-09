@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import ProtectedRoute from './components/ProtectedRoute'
+import SettingsShell from './components/SettingsShell'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import SetPassword from './pages/SetPassword'
@@ -82,7 +83,9 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Layout>
-              <TemplatesPage />
+              <SettingsShell>
+                <TemplatesPage />
+              </SettingsShell>
             </Layout>
           </ProtectedRoute>
         }
@@ -93,7 +96,9 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Layout>
-              <BrandSettingsPage />
+              <SettingsShell>
+                <BrandSettingsPage />
+              </SettingsShell>
             </Layout>
           </ProtectedRoute>
         }
@@ -104,7 +109,9 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Layout>
-              <ConfigPage />
+              <SettingsShell>
+                <ConfigPage />
+              </SettingsShell>
             </Layout>
           </ProtectedRoute>
         }
@@ -126,7 +133,9 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Layout>
-              <WorkspaceUsersPage />
+              <SettingsShell>
+                <WorkspaceUsersPage />
+              </SettingsShell>
             </Layout>
           </ProtectedRoute>
         }

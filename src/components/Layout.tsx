@@ -7,6 +7,7 @@ import { useWorkspaceBranding } from '../hooks/useWorkspaceBranding'
 import { usePushSubscription } from '../hooks/usePushSubscription'
 import type { Workspace } from '../types/database'
 import BrandMark from './BrandMark'
+import { IconBell, IconBriefcase, IconChart, IconClock, IconColumns, IconLogOut, IconMail, IconSliders, IconUsers } from './Icons'
 
 function dueFollowUpsCount(leads: ReturnType<typeof useLeads>['data']): number {
   if (!leads) return 0
@@ -16,12 +17,53 @@ function dueFollowUpsCount(leads: ReturnType<typeof useLeads>['data']): number {
   ).length
 }
 
-function navLinkClass({ isActive }: { isActive: boolean }) {
-  return `block rounded-md border-l-2 px-2.5 py-1.5 text-sm transition-colors ${
-    isActive
-      ? 'border-brand-orange bg-white text-brand-carbon font-medium shadow-sm'
-      : 'border-transparent text-brand-gray hover:bg-white/70 hover:text-brand-carbon'
+function navLinkClass(active: boolean) {
+  return `group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+    active ? 'bg-white/10 font-medium text-white' : 'text-white/60 hover:bg-white/5 hover:text-white'
   }`
+}
+
+function NavItem({
+  to,
+  icon,
+  children,
+  badge,
+  forceActive,
+}: {
+  to: string
+  icon: ReactNode
+  children: ReactNode
+  badge?: number
+  forceActive?: boolean
+}) {
+  return (
+    <NavLink to={to} className={(s) => navLinkClass(forceActive ?? s.isActive)}>
+      {(s) => {
+        const active = forceActive ?? s.isActive
+        return (
+          <>
+            {active && <span className="absolute -left-3 bottom-1.5 top-1.5 w-1 rounded-r bg-brand-orange" />}
+            <span className={active ? 'text-brand-orange' : 'text-white/50 group-hover:text-white/80'}>{icon}</span>
+            <span className="flex-1">{children}</span>
+            {!!badge && badge > 0 && (
+              <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-brand-orange px-1.5 text-xs font-semibold text-brand-carbon">
+                {badge}
+              </span>
+            )}
+          </>
+        )
+      }}
+    </NavLink>
+  )
+}
+
+function NavGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/35">{title}</p>
+      {children}
+    </div>
+  )
 }
 
 function WorkspaceBrand({ workspace }: { workspace: Workspace }) {
@@ -31,18 +73,20 @@ function WorkspaceBrand({ workspace }: { workspace: Workspace }) {
 
   if (logoUrl && !imgError) {
     return (
-      <div className="rounded-md bg-white border border-brand-line px-3 py-2 flex items-center justify-center">
-        <img
-          src={logoUrl}
-          alt={workspace.name}
-          className="max-h-7 w-auto object-contain"
-          onError={() => setImgError(true)}
-        />
+      <div className="flex items-center justify-center rounded-lg bg-white px-3 py-2.5">
+        <img src={logoUrl} alt={workspace.name} className="max-h-8 w-auto object-contain" onError={() => setImgError(true)} />
       </div>
     )
   }
 
-  return <p className="text-sm font-semibold font-display text-brand-carbon px-1">{workspace.name}</p>
+  return (
+    <div className="flex items-center gap-3 rounded-lg bg-white/5 px-3 py-2.5">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-orange font-display text-sm font-bold text-brand-carbon">
+        {workspace.name.slice(0, 1).toUpperCase()}
+      </span>
+      <p className="truncate font-display text-sm font-semibold text-white">{workspace.name}</p>
+    </div>
+  )
 }
 
 function PushNotificationToggle({ workspaceId }: { workspaceId: string }) {
@@ -64,26 +108,27 @@ function PushNotificationToggle({ workspaceId }: { workspaceId: string }) {
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches
     if (!isIOS || isStandalone) return null
     return (
-      <p className="px-2 pt-1 text-xs text-brand-gray">
+      <p className="px-3 py-1 text-xs text-white/50">
         Para recibir avisos de leads en este iPhone, agregá esta app a tu pantalla de inicio primero.
       </p>
     )
   }
 
   return (
-    <div className="pt-1">
+    <div>
       <button
         onClick={toggle}
         disabled={isLoading || subscribe.isPending || unsubscribe.isPending}
-        className={`w-full text-left rounded-md border-l-2 px-2.5 py-1.5 text-sm transition-colors disabled:opacity-50 ${
-          isSubscribed
-            ? 'border-brand-orange bg-white text-brand-carbon font-medium shadow-sm'
-            : 'border-transparent text-brand-gray hover:bg-white/70 hover:text-brand-carbon'
+        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:opacity-50 ${
+          isSubscribed ? 'text-white' : 'text-white/60 hover:bg-white/5 hover:text-white'
         }`}
       >
-        🔔 {isSubscribed ? 'Avisos activados' : 'Avisarme de leads nuevos'}
+        <span className={isSubscribed ? 'text-brand-orange' : 'text-white/50'}>
+          <IconBell />
+        </span>
+        {isSubscribed ? 'Avisos activados' : 'Avisarme de leads nuevos'}
       </button>
-      {error && <p className="text-xs text-red-600 mt-1 px-2">{error}</p>}
+      {error && <p className="mt-1 px-3 text-xs text-red-400">{error}</p>}
     </div>
   )
 }
@@ -104,35 +149,36 @@ export default function Layout({ children }: { children: ReactNode }) {
     setMobileNavOpen(false)
   }, [pathname])
 
+  const base = currentWorkspace ? `/w/${currentWorkspace.id}` : ''
+  const inSettings = /\/(settings|templates|config|usuarios)$/.test(pathname)
+
   return (
     <div className="min-h-screen flex bg-brand-cream">
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 bg-black/20 md:hidden" onClick={() => setMobileNavOpen(false)} />
-      )}
+      {mobileNavOpen && <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setMobileNavOpen(false)} />}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 transform overflow-y-auto transition-transform duration-200 md:static md:z-auto md:w-60 md:translate-x-0 md:transform-none ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 transform flex-col overflow-y-auto bg-brand-carbon text-white transition-transform duration-200 md:sticky md:top-0 md:z-auto md:h-screen md:translate-x-0 md:transform-none ${
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
-        } shrink-0 border-r border-brand-line bg-brand-cream flex flex-col`}
+        }`}
       >
-        <div className="p-4 border-b border-brand-line flex items-center gap-2">
-          <BrandMark className="h-6 w-6 text-brand-carbon shrink-0" />
+        <div className="flex items-center gap-3 px-5 pb-4 pt-5">
+          <BrandMark className="h-7 w-7 shrink-0 text-brand-orange" />
           <div>
-            <p className="text-sm font-semibold font-display text-brand-carbon leading-tight">CRM Creative</p>
-            {profile?.is_master && <p className="text-xs text-brand-gray leading-tight">Cuenta agencia</p>}
+            <p className="font-display text-base font-semibold leading-tight">CRM Creative</p>
+            {profile?.is_master && <p className="text-xs leading-tight text-white/45">Cuenta agencia</p>}
           </div>
         </div>
 
         {workspaces.length > 1 && (
-          <div className="p-3 border-b border-brand-line">
-            <label className="block text-xs font-medium text-brand-gray mb-1">Cliente</label>
+          <div className="px-4 pb-3">
             <select
-              className="w-full text-sm rounded-md border border-brand-line bg-white px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-orange/40"
+              aria-label="Cliente"
+              className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white focus:border-brand-orange focus:outline-none focus:ring-1 focus:ring-brand-orange"
               value={workspaceId ?? ''}
               onChange={(e) => navigate(`/w/${e.target.value}/leads`)}
             >
               {workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
+                <option key={w.id} value={w.id} className="text-brand-carbon">
                   {w.name}
                 </option>
               ))}
@@ -141,85 +187,88 @@ export default function Layout({ children }: { children: ReactNode }) {
         )}
 
         {currentWorkspace && (
-          <nav className="p-3 space-y-2 text-sm">
-            <WorkspaceBrand workspace={currentWorkspace} />
-            <div className="space-y-1 pt-1">
-              <NavLink to={`/w/${currentWorkspace.id}/leads`} className={navLinkClass}>
-                Tabla de leads
-              </NavLink>
-              <NavLink to={`/w/${currentWorkspace.id}/kanban`} className={navLinkClass}>
+          <nav className="flex-1 space-y-6 px-3 pb-4 pt-1">
+            <div className="px-1">
+              <WorkspaceBrand workspace={currentWorkspace} />
+            </div>
+
+            <NavGroup title="Trabajo diario">
+              <NavItem to={`${base}/leads`} icon={<IconUsers />}>
+                Leads
+              </NavItem>
+              <NavItem to={`${base}/kanban`} icon={<IconColumns />}>
                 Kanban
-              </NavLink>
-              <NavLink to={`/w/${currentWorkspace.id}/followups`} className={navLinkClass}>
-                <span className="inline-flex items-center gap-1.5">
-                  Seguimientos
-                  {dueCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 rounded-full bg-brand-orange text-brand-carbon text-xs font-semibold px-1">
-                      {dueCount}
-                    </span>
-                  )}
-                </span>
-              </NavLink>
-              <NavLink to={`/w/${currentWorkspace.id}/metrics`} className={navLinkClass}>
+              </NavItem>
+              <NavItem to={`${base}/followups`} icon={<IconClock />} badge={dueCount}>
+                Seguimientos
+              </NavItem>
+            </NavGroup>
+
+            <NavGroup title="Análisis">
+              <NavItem to={`${base}/metrics`} icon={<IconChart />}>
                 Métricas
-              </NavLink>
-              <NavLink to={`/w/${currentWorkspace.id}/templates`} className={navLinkClass}>
-                Plantillas
-              </NavLink>
-              {myRole === 'admin' && (
-                <>
-                  <NavLink to={`/w/${currentWorkspace.id}/settings`} className={navLinkClass}>
-                    Ajustes
-                  </NavLink>
-                  <NavLink to={`/w/${currentWorkspace.id}/config`} className={navLinkClass}>
-                    Configuración
-                  </NavLink>
-                  <NavLink to={`/w/${currentWorkspace.id}/usuarios`} className={navLinkClass}>
-                    Usuarios
-                  </NavLink>
-                </>
+              </NavItem>
+            </NavGroup>
+
+            <NavGroup title="Ajustes">
+              {myRole === 'admin' ? (
+                <NavItem to={`${base}/settings`} icon={<IconSliders />} forceActive={inSettings}>
+                  Configuración
+                </NavItem>
+              ) : (
+                <NavItem to={`${base}/templates`} icon={<IconMail />}>
+                  Plantillas
+                </NavItem>
               )}
-            </div>
-            <div className="pt-2 mt-2 border-t border-brand-line">
-              <PushNotificationToggle workspaceId={currentWorkspace.id} />
-            </div>
+            </NavGroup>
+
+            {profile?.is_master && (
+              <NavGroup title="Agencia">
+                <NavItem to="/admin" icon={<IconBriefcase />}>
+                  Administrar clientes
+                </NavItem>
+              </NavGroup>
+            )}
           </nav>
         )}
 
-        {profile?.is_master && (
-          <nav className="p-3 space-y-1 text-sm border-t border-brand-line mt-auto">
-            <p className="px-2 text-xs font-semibold text-brand-gray uppercase tracking-wide mb-1">Agencia</p>
-            <NavLink to="/admin" className={navLinkClass}>
-              Administrar clientes
-            </NavLink>
+        {!currentWorkspace && profile?.is_master && (
+          <nav className="flex-1 space-y-6 px-3 pb-4 pt-1">
+            <NavGroup title="Agencia">
+              <NavItem to="/admin" icon={<IconBriefcase />}>
+                Administrar clientes
+              </NavItem>
+            </NavGroup>
           </nav>
         )}
 
-        <div className="p-3 border-t border-brand-line">
+        <div className="mt-auto space-y-1 border-t border-white/10 p-3">
+          {currentWorkspace && <PushNotificationToggle workspaceId={currentWorkspace.id} />}
           <button
             onClick={() => signOut()}
-            className="w-full text-left text-sm text-brand-gray hover:text-brand-carbon px-2 py-1.5 rounded-md hover:bg-white/70"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-white/60 transition-colors hover:bg-white/5 hover:text-white"
           >
+            <span className="text-white/50">
+              <IconLogOut />
+            </span>
             Cerrar sesión
           </button>
         </div>
       </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="md:hidden flex items-center gap-3 border-b border-brand-line bg-white px-4 py-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-3 bg-brand-carbon px-4 py-3 text-white md:hidden">
           <button
             onClick={() => setMobileNavOpen(true)}
             aria-label="Abrir menú"
-            className="text-brand-carbon text-xl leading-none px-1 py-1 rounded-md hover:bg-brand-cream"
+            className="rounded-md px-1 py-1 text-xl leading-none hover:bg-white/10"
           >
             ☰
           </button>
-          <span className="text-sm font-semibold font-display text-brand-carbon truncate">
-            {currentWorkspace?.name ?? 'CRM Creative'}
-          </span>
+          <span className="truncate font-display text-sm font-semibold">{currentWorkspace?.name ?? 'CRM Creative'}</span>
         </header>
 
-        <main className="flex-1 min-w-0 overflow-auto bg-brand-cream">
+        <main className="min-w-0 flex-1 overflow-auto bg-brand-cream">
           <div className="min-h-full bg-white">{children}</div>
         </main>
       </div>
