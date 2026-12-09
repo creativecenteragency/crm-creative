@@ -133,7 +133,7 @@ export default function KommoKanban({
         Las columnas son las etapas de Kommo. La etapa se cambia en Kommo y acá se actualiza en la próxima sincronización.
       </p>
 
-      <div className="flex flex-1 gap-4 overflow-x-auto pb-2">
+      <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-2">
         {columns.map((col) => {
           const limit = shown[col.key] ?? PAGE
           return (

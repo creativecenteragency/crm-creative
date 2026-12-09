@@ -31,7 +31,7 @@ export default function KanbanPage() {
   const stages = stagesFor(workspace, visibleLeads.map((l) => l.status))
 
   return (
-    <div className="p-4 sm:p-6 h-full flex flex-col">
+    <div className="flex h-[calc(100vh-3.25rem)] flex-col p-4 sm:p-6 md:h-screen">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="font-display text-2xl font-semibold text-brand-carbon">Kanban</h1>
         {hasKommoBoard && (
@@ -61,7 +61,7 @@ export default function KanbanPage() {
       {showKommo ? (
         <KommoKanban leads={visibleLeads} pipelines={kommoState?.pipelines} validTags={kommoState?.valid_tags} onOpen={setSelected} />
       ) : (
-      <div className="flex gap-4 overflow-x-auto flex-1">
+      <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto pb-2">
         {stages.map((status) => {
           const columnLeads = visibleLeads.filter((l) => l.status === status)
           return (
