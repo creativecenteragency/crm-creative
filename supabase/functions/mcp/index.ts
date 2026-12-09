@@ -11,7 +11,7 @@
 //
 // Consulta (listar_clientes, buscar_leads, ver_lead, seguimientos_pendientes, resumen_por_estado) y
 // acciones (crear_lead, cambiar_estado, agendar_seguimiento, anotar, calificar_lead) y, para clientes con
-// CRM avanzado (workspaces.crm_mode), la ficha completa (actualizar_ficha, registrar_interacciones).
+// CRM avanzado (workspaces.crm_mode), la ficha completa (actualizar_ficha, registrar_interacciones). Además editar_lead y borrar_registro.
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 
@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.3.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.4.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -147,14 +147,14 @@ Deno.serve(
             if (!data) throw new Error('No encontré ese lead (o no tenés acceso).')
             const { data: historial } = await supabase
               .from('lead_interactions')
-              .select('kind, occurred_on, summary, link')
+              .select('id, kind, occurred_on, summary, link')
               .eq('lead_id', id)
               .order('occurred_on', { ascending: true })
               .limit(50)
             const nombres = new Map((await clientes()).map((c: any) => [c.id, c.name]))
             const { data: notas } = await supabase
               .from('lead_notes')
-              .select('body, source, created_at')
+              .select('id, body, source, created_at')
               .eq('lead_id', id)
               .order('created_at', { ascending: false })
               .limit(10)
@@ -440,6 +440,55 @@ Deno.serve(
             const { error } = await supabase.from('lead_interactions').insert(filas)
             if (error) throw new Error(error.message)
             return texto({ id, agregadas: filas.length })
+          }
+        )
+
+        server.registerTool(
+          'editar_lead',
+          {
+            description:
+              'Corrige los datos de contacto de un lead existente (nombre, apellido, email, teléfono, mensaje original) o lo marca/desmarca como spam. Solo cambia los campos que se envían.',
+            inputSchema: z.object({
+              id: z.string().uuid(),
+              nombre: z.string().min(1).max(120).optional(),
+              apellido: z.string().max(120).optional(),
+              email: z.string().email().optional(),
+              telefono: z.string().max(60).optional(),
+              mensaje: z.string().max(4000).optional(),
+              spam: z.boolean().optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async (a) => {
+            await leadBasico(a.id)
+            const cambios: Record<string, unknown> = {}
+            if (a.nombre !== undefined) cambios.first_name = a.nombre
+            if (a.apellido !== undefined) cambios.last_name = a.apellido
+            if (a.email !== undefined) cambios.email = a.email
+            if (a.telefono !== undefined) cambios.phone = a.telefono
+            if (a.mensaje !== undefined) cambios.message = a.mensaje
+            if (a.spam !== undefined) cambios.is_spam = a.spam
+            if (!Object.keys(cambios).length) throw new Error('No indicaste ningún campo para cambiar.')
+            const { error } = await supabase.from('leads').update(cambios).eq('id', a.id)
+            if (error) throw new Error(error.message)
+            return texto({ id: a.id, actualizado: Object.keys(cambios) })
+          }
+        )
+
+        server.registerTool(
+          'borrar_registro',
+          {
+            description:
+              'Borra una nota o una interacción de la línea de tiempo cargada por error (usá el id que devuelve ver_lead). No se puede deshacer. No borra leads. Solo se pueden borrar los registros propios.',
+            inputSchema: z.object({ tipo: z.enum(['nota', 'interaccion']), id: z.string().uuid() }),
+            annotations: { readOnlyHint: false, destructiveHint: true },
+          },
+          async ({ tipo, id }) => {
+            const tabla = tipo === 'nota' ? 'lead_notes' : 'lead_interactions'
+            const { data, error } = await supabase.from(tabla).delete().eq('id', id).select('id')
+            if (error) throw new Error(error.message)
+            if (!data || !data.length) throw new Error('No se borró nada: no existe o no es tuyo.')
+            return texto({ borrado: true, tipo, id })
           }
         )
 
