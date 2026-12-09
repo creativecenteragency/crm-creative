@@ -100,6 +100,16 @@ export type PushSubscriptionRow = {
   created_at: string
 }
 
+export type LeadNote = {
+  id: string
+  lead_id: string
+  workspace_id: string
+  user_id: string | null
+  body: string
+  source: string
+  created_at: string
+}
+
 export type LeadColumnConfig = { key: string; visible: boolean }
 
 export type LeadsColumnPreferences = {
@@ -230,6 +240,12 @@ export type Database = {
         Row: KommoSyncState
         Insert: Partial<KommoSyncState> & { workspace_id: string }
         Update: Partial<KommoSyncState>
+        Relationships: []
+      }
+      lead_notes: {
+        Row: LeadNote
+        Insert: Partial<LeadNote> & { lead_id: string; workspace_id: string; body: string }
+        Update: Partial<LeadNote>
         Relationships: []
       }
       lead_emails: {

@@ -9,7 +9,8 @@
 // nadie accede a más de lo que ya ve en el CRM. Esta función necesita Verify JWT
 // desactivado (ella misma valida el token) para poder responder el descubrimiento OAuth.
 //
-// Versión 1: solo consulta. Las herramientas de escritura se agregan después.
+// Consulta (listar_clientes, buscar_leads, ver_lead, seguimientos_pendientes, resumen_por_estado) y
+// acciones (crear_lead, cambiar_estado, agendar_seguimiento, anotar, calificar_lead).
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 
@@ -58,7 +59,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.1.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.2.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -144,7 +145,13 @@ Deno.serve(
             if (error) throw new Error(error.message)
             if (!data) throw new Error('No encontré ese lead (o no tenés acceso).')
             const nombres = new Map((await clientes()).map((c: any) => [c.id, c.name]))
-            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type })
+            const { data: notas } = await supabase
+              .from('lead_notes')
+              .select('body, source, created_at')
+              .eq('lead_id', id)
+              .order('created_at', { ascending: false })
+              .limit(10)
+            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, notas: notas ?? [] })
           }
         )
 
@@ -206,6 +213,147 @@ Deno.serve(
               if (!data || data.length < 1000) break
             }
             return texto({ cliente, total, por_estado: conteo })
+          }
+        )
+
+        // ---------- Acciones (escriben en el CRM; ChatGPT pide confirmación antes de cada una) ----------
+
+        // Etapas que usa el cliente de un lead; null = las clásicas.
+        async function etapasDe(workspaceId: string): Promise<string[]> {
+          const { data } = await supabase.from('workspaces').select('stages').eq('id', workspaceId).maybeSingle()
+          return data?.stages?.length ? data.stages : ['nuevo', 'contactado', 'cotizado', 'ganado', 'perdido']
+        }
+
+        async function leadBasico(id: string) {
+          const { data, error } = await supabase.from('leads').select('id, workspace_id, status, first_name, last_name').eq('id', id).maybeSingle()
+          if (error) throw new Error(error.message)
+          if (!data) throw new Error('No encontré ese lead (o no tenés acceso).')
+          return data as any
+        }
+
+        async function nota(leadId: string, workspaceId: string, body: string) {
+          const { error } = await supabase.from('lead_notes').insert({ lead_id: leadId, workspace_id: workspaceId, body, source: 'chatgpt' })
+          if (error) throw new Error(error.message)
+        }
+
+        const FECHA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD')
+
+        server.registerTool(
+          'crear_lead',
+          {
+            description:
+              'Crea un lead nuevo en un cliente (ej. un referido, alguien que escribió por WhatsApp, un contacto de una reunión). Si ya existe un lead con ese email en el cliente, no crea otro y devuelve el existente.',
+            inputSchema: z.object({
+              cliente: z.string().describe('Nombre del cliente, ej. "Creative Center"'),
+              nombre: z.string().min(1).max(120),
+              apellido: z.string().max(120).optional(),
+              email: z.string().email().optional(),
+              telefono: z.string().max(60).optional(),
+              empresa: z.string().max(160).optional(),
+              como_llego: z.string().max(80).optional().describe('Canal: Referido, WhatsApp, Instagram, LinkedIn, Reunión / evento, Otro'),
+              consulta: z.string().max(2000).optional().describe('Qué necesita o qué se habló'),
+              estado: z.enum(ESTADOS).optional(),
+              proximo_contacto: FECHA.optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false },
+          },
+          async (a) => {
+            const wsId = await idDeCliente(a.cliente)
+            if (!wsId) throw new Error('Falta indicar el cliente.')
+            const etapas = await etapasDe(wsId)
+            const estado = a.estado ?? etapas[0]
+            if (!etapas.includes(estado)) throw new Error('Ese cliente no usa la etapa "' + estado + '". Etapas: ' + etapas.join(', '))
+            if (a.email) {
+              const { data: dup } = await supabase.from('leads').select(COLUMNAS_LEAD).eq('workspace_id', wsId).ilike('email', a.email).limit(1)
+              if (dup && dup.length) {
+                const nombres = new Map((await clientes()).map((c: any) => [c.id, c.name]))
+                return texto({ creado: false, motivo: 'Ya existía un lead con ese email; no se creó otro.', lead: resumirLead(dup[0], nombres) })
+              }
+            }
+            const { data, error } = await supabase
+              .from('leads')
+              .insert({
+                workspace_id: wsId,
+                first_name: a.nombre,
+                last_name: a.apellido ?? null,
+                email: a.email ?? null,
+                phone: a.telefono ?? null,
+                message: a.consulta ?? null,
+                extra: a.empresa ? { Empresa: a.empresa } : {},
+                source_channel: a.como_llego ?? 'Chat',
+                origin_label: 'Carga manual',
+                status: estado,
+                next_contact_at: a.proximo_contacto ? a.proximo_contacto + 'T12:00:00-03:00' : null,
+              })
+              .select(COLUMNAS_LEAD)
+              .single()
+            if (error) throw new Error(error.message)
+            const nombres = new Map((await clientes()).map((c: any) => [c.id, c.name]))
+            return texto({ creado: true, lead: resumirLead(data, nombres) })
+          }
+        )
+
+        server.registerTool(
+          'cambiar_estado',
+          {
+            description: 'Cambia la etapa de un lead (ej. de contactado a reunión). Deja una nota automática con el cambio.',
+            inputSchema: z.object({ id: z.string().uuid(), estado: z.enum(ESTADOS) }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async ({ id, estado }) => {
+            const lead = await leadBasico(id)
+            const etapas = await etapasDe(lead.workspace_id)
+            if (!etapas.includes(estado)) throw new Error('Ese cliente no usa la etapa "' + estado + '". Etapas: ' + etapas.join(', '))
+            if (lead.status === estado) return texto({ id, estado, sin_cambios: true })
+            const { error } = await supabase.from('leads').update({ status: estado }).eq('id', id)
+            if (error) throw new Error(error.message)
+            await nota(id, lead.workspace_id, 'Estado: ' + lead.status + ' → ' + estado)
+            return texto({ id, estado_anterior: lead.status, estado })
+          }
+        )
+
+        server.registerTool(
+          'agendar_seguimiento',
+          {
+            description: 'Fija la fecha del próximo contacto de un lead. Con "motivo" deja además una nota.',
+            inputSchema: z.object({ id: z.string().uuid(), fecha: FECHA, motivo: z.string().max(500).optional() }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async ({ id, fecha, motivo }) => {
+            const lead = await leadBasico(id)
+            const { error } = await supabase.from('leads').update({ next_contact_at: fecha + 'T12:00:00-03:00' }).eq('id', id)
+            if (error) throw new Error(error.message)
+            if (motivo) await nota(id, lead.workspace_id, 'Próximo contacto ' + fecha + ': ' + motivo)
+            return texto({ id, proximo_contacto: fecha })
+          }
+        )
+
+        server.registerTool(
+          'anotar',
+          {
+            description: 'Agrega una nota al historial de un lead (qué se habló, qué quedó pendiente).',
+            inputSchema: z.object({ id: z.string().uuid(), texto: z.string().min(1).max(2000) }),
+            annotations: { readOnlyHint: false, destructiveHint: false },
+          },
+          async ({ id, texto: cuerpo }) => {
+            const lead = await leadBasico(id)
+            await nota(id, lead.workspace_id, cuerpo)
+            return texto({ id, nota_guardada: true })
+          }
+        )
+
+        server.registerTool(
+          'calificar_lead',
+          {
+            description: 'Califica un lead como bueno, regular o malo.',
+            inputSchema: z.object({ id: z.string().uuid(), calificacion: z.enum(['bueno', 'regular', 'malo']) }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async ({ id, calificacion }) => {
+            await leadBasico(id)
+            const { error } = await supabase.from('leads').update({ rating: calificacion }).eq('id', id)
+            if (error) throw new Error(error.message)
+            return texto({ id, calificacion })
           }
         )
 

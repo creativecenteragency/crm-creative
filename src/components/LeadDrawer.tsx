@@ -10,6 +10,7 @@ import { useMyWorkspaceRole, useWorkspace } from '../hooks/useAdmin'
 import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '../lib/emailTemplate'
 import { supabase } from '../lib/supabase'
 import { leadCountsForMetrics } from '../lib/leadValidity'
+import LeadNotes from './LeadNotes'
 import { stagesFor } from '../lib/stages'
 import { useKommoSyncState } from '../hooks/useKommoSync'
 import WhatsAppButton from './WhatsAppButton'
@@ -283,6 +284,8 @@ export default function LeadDrawer({
             className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
           />
         </div>
+
+        <LeadNotes leadId={lead.id} workspaceId={lead.workspace_id} />
 
         <div className="space-y-2 pt-2 border-t border-slate-100">
           <label className="block text-xs font-medium text-slate-500">Enviar email</label>
