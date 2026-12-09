@@ -45,7 +45,7 @@ function initials(lead: Lead, company?: string) {
 }
 
 // Ficha avanzada: cabecera con identidad, datos del negocio, necesidades y línea de tiempo.
-export default function LeadAdvanced({ lead, statusLabel }: { lead: Lead; statusLabel: string }) {
+export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; statusLabel: string; part: 'profile' | 'timeline' }) {
   const queryClient = useQueryClient()
   const original: LeadProfile = lead.profile ?? {}
   const [p, setP] = useState<LeadProfile>(original)
@@ -121,6 +121,8 @@ export default function LeadAdvanced({ lead, statusLabel }: { lead: Lead; status
 
   return (
     <div className="space-y-4">
+      {part === 'profile' && (
+        <>
       <div className="flex items-center gap-4 rounded-xl bg-brand-carbon p-4 text-white">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-orange font-display text-lg font-bold text-brand-carbon">
           {initials(lead, p.company) || '·'}
@@ -189,6 +191,10 @@ export default function LeadAdvanced({ lead, statusLabel }: { lead: Lead; status
         </div>
       </Section>
 
+        </>
+      )}
+
+      {part === 'timeline' && (
       <Section title="Historial de interacciones">
         <div className="mb-4 space-y-2 rounded-lg bg-brand-cream/60 p-3">
           <div className="grid grid-cols-2 gap-2">
@@ -234,6 +240,7 @@ export default function LeadAdvanced({ lead, statusLabel }: { lead: Lead; status
           ))}
         </ol>
       </Section>
+      )}
     </div>
   )
 }

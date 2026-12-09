@@ -53,6 +53,7 @@ export default function LeadDrawer({
   const { data: branding } = useWorkspaceBranding(lead.workspace_id)
   const { data: workspace } = useWorkspace(lead.workspace_id)
   const advanced = workspace?.crm_mode === 'advanced'
+  const [tab, setTab] = useState('ficha')
   const { data: kommoState } = useKommoSyncState(lead.workspace_id)
   const countsForMetrics = leadCountsForMetrics(lead, kommoState?.valid_tags)
   const { data: leadEmails, isLoading: emailsLoading } = useLeadEmails(lead.id)
@@ -81,6 +82,7 @@ export default function LeadDrawer({
     setSendError(null)
     setShowFollowUpPrompt(false)
     setExpandedEmailId(null)
+    setTab('ficha')
   }, [lead.id])
 
   const dirty =
@@ -150,31 +152,8 @@ export default function LeadDrawer({
     setShowFollowUpPrompt(false)
   }
 
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className={`relative w-full ${advanced ? 'max-w-xl bg-brand-cream/40' : 'max-w-md bg-white'} h-full shadow-xl p-6 overflow-y-auto space-y-6 flex flex-col`}>
-        <div className="flex items-start justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-brand-carbon">
-              {lead.first_name} {lead.last_name}
-            </h2>
-            <p className="text-sm text-slate-500">{new Date(lead.created_at).toLocaleString('es-AR')}</p>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm">
-            Cerrar ✕
-          </button>
-        </div>
-
-        {!countsForMetrics && (
-          <p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
-            Este lead no tiene ninguna etiqueta válida ({(kommoState?.valid_tags ?? []).join(', ')}), así que no cuenta
-            para las métricas. Si se le agrega una en Kommo, pasa a contar en la próxima sincronización.
-          </p>
-        )}
-
-        {advanced && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} />}
-
+  const contactBlock = (
+    <>
         <div className="space-y-2 text-sm">
           <Field label="Email" value={lead.email} />
           {lead.phone && (
@@ -206,6 +185,10 @@ export default function LeadDrawer({
           </div>
         )}
 
+    </>
+  )
+  const manageBlock = (
+    <>
         <div className="space-y-1">
           <label className="block text-xs font-medium text-slate-500">Estado</label>
           <select
@@ -289,8 +272,28 @@ export default function LeadDrawer({
           />
         </div>
 
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <input
+            id="is_spam"
+            type="checkbox"
+            checked={isSpam}
+            onChange={(e) => setIsSpam(e.target.checked)}
+          />
+          <label htmlFor="is_spam" className="text-sm text-slate-600">
+            Marcar como spam
+          </label>
+        </div>
+
+    </>
+  )
+  const notesBlock = (
+    <>
         <LeadNotes leadId={lead.id} workspaceId={lead.workspace_id} />
 
+    </>
+  )
+  const emailBlock = (
+    <>
         <div className="space-y-2 pt-2 border-t border-slate-100">
           <label className="block text-xs font-medium text-slate-500">Enviar email</label>
           {!lead.email && <p className="text-xs text-slate-400">Este lead no tiene email.</p>}
@@ -401,19 +404,11 @@ export default function LeadDrawer({
           )}
         </div>
 
-        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-          <input
-            id="is_spam"
-            type="checkbox"
-            checked={isSpam}
-            onChange={(e) => setIsSpam(e.target.checked)}
-          />
-          <label htmlFor="is_spam" className="text-sm text-slate-600">
-            Marcar como spam
-          </label>
-        </div>
-
-        <div className="mt-auto pt-4 border-t border-brand-line flex items-center gap-3">
+    </>
+  )
+  const footerBlock = (
+    <>
+        <div className="pt-4 border-t border-brand-line flex items-center gap-3">
           <button
             onClick={handleSave}
             disabled={!dirty || updateLead.isPending}
@@ -433,6 +428,101 @@ export default function LeadDrawer({
             </button>
           )}
         </div>
+    </>
+  )
+  const warnBlock = (
+    <>
+        {!countsForMetrics && (
+          <p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+            Este lead no tiene ninguna etiqueta válida ({(kommoState?.valid_tags ?? []).join(', ')}), así que no cuenta
+            para las métricas. Si se le agrega una en Kommo, pasa a contar en la próxima sincronización.
+          </p>
+        )}
+
+    </>
+  )
+
+  if (!advanced) {
+    return (
+      <div className="fixed inset-0 z-40 flex justify-end">
+        <div className="absolute inset-0 bg-black/20" onClick={onClose} />
+        <div className="relative w-full max-w-md bg-white h-full shadow-xl p-6 overflow-y-auto space-y-6 flex flex-col">
+          <div className="flex items-start justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-brand-carbon">
+                {lead.first_name} {lead.last_name}
+              </h2>
+              <p className="text-sm text-slate-500">{new Date(lead.created_at).toLocaleString('es-AR')}</p>
+            </div>
+            <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm">
+              Cerrar ✕
+            </button>
+          </div>
+          {warnBlock}
+          {contactBlock}
+          {manageBlock}
+          {notesBlock}
+          {emailBlock}
+          <div className="mt-auto">{footerBlock}</div>
+        </div>
+      </div>
+    )
+  }
+
+  const tabs: { id: string; label: string }[] = [
+    { id: 'ficha', label: 'Ficha' },
+    { id: 'historial', label: 'Historial' },
+    { id: 'gestion', label: 'Gestión' },
+    { id: 'contacto', label: 'Contacto' },
+    { id: 'notas', label: 'Notas' },
+    { id: 'emails', label: 'Emails' },
+  ]
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="relative flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-4 px-6 pt-5">
+          <div className="min-w-0">
+            <h2 className="truncate font-display text-xl font-semibold text-brand-carbon">
+              {lead.first_name} {lead.last_name}
+            </h2>
+            <p className="text-xs text-slate-500">Ingresó el {new Date(lead.created_at).toLocaleString('es-AR')}</p>
+          </div>
+          <button onClick={onClose} className="shrink-0 rounded-md px-2 py-1 text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+            Cerrar ✕
+          </button>
+        </div>
+
+        <nav className="mt-3 flex gap-1 overflow-x-auto border-b border-brand-line px-4">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                tab === t.id
+                  ? 'border-brand-orange text-brand-carbon'
+                  : 'border-transparent text-brand-gray hover:text-brand-carbon'
+              }`}
+            >
+              {t.label}
+              {t.id === 'gestion' && dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-brand-orange align-middle" />}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex-1 space-y-5 overflow-y-auto bg-[#f8f6f2] p-6">
+          {warnBlock}
+          {tab === 'ficha' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="profile" />}
+          {tab === 'historial' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="timeline" />}
+          {tab === 'gestion' && <div className="space-y-6 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{manageBlock}</div>}
+          {tab === 'contacto' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{contactBlock}</div>}
+          {tab === 'notas' && <div className="rounded-xl border border-brand-line bg-white p-5 shadow-sm">{notesBlock}</div>}
+          {tab === 'emails' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{emailBlock}</div>}
+        </div>
+
+        <div className="border-t border-brand-line bg-white px-6 pb-4">{footerBlock}</div>
       </div>
     </div>
   )
