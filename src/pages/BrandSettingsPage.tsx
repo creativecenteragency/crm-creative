@@ -79,7 +79,7 @@ export default function BrandSettingsPage() {
   return (
     <div className="p-4 sm:p-6 max-w-3xl space-y-6">
       <div>
-        <h1 className="text-lg font-semibold text-brand-carbon">Ajustes de marca</h1>
+        <h1 className="font-display text-lg font-semibold text-brand-carbon">Marca y emails</h1>
         <p className="text-sm text-brand-gray">
           Esto define cómo se ven el logo del menú y los emails que se mandan desde el CRM.
         </p>

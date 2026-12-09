@@ -8,7 +8,7 @@ import LeadCard from '../components/LeadCard'
 import LeadDrawer from '../components/LeadDrawer'
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10)
+  return new Date().toLocaleDateString('en-CA')
 }
 
 // No usar `new Date(iso).toLocaleDateString()` para una fecha sin hora: al pasar por
@@ -43,7 +43,7 @@ export default function FollowUpsPage() {
   return (
     <div className="p-4 sm:p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-brand-carbon">Seguimientos</h1>
+        <h1 className="font-display text-2xl font-semibold text-brand-carbon">Seguimientos</h1>
         <p className="text-sm text-brand-gray">{followUps.length} pendientes</p>
       </div>
 

@@ -442,41 +442,23 @@ export default function LeadDrawer({
     </>
   )
 
-  if (!advanced) {
-    return (
-      <div className="fixed inset-0 z-40 flex justify-end">
-        <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-        <div className="relative w-full max-w-md bg-white h-full shadow-xl p-6 overflow-y-auto space-y-6 flex flex-col">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-lg font-semibold text-brand-carbon">
-                {lead.first_name} {lead.last_name}
-              </h2>
-              <p className="text-sm text-slate-500">{new Date(lead.created_at).toLocaleString('es-AR')}</p>
-            </div>
-            <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-sm">
-              Cerrar ✕
-            </button>
-          </div>
-          {warnBlock}
-          {contactBlock}
-          {manageBlock}
-          {notesBlock}
-          {emailBlock}
-          <div className="mt-auto">{footerBlock}</div>
-        </div>
-      </div>
-    )
-  }
-
-  const tabs: { id: string; label: string }[] = [
-    { id: 'ficha', label: 'Ficha' },
-    { id: 'historial', label: 'Historial' },
-    { id: 'gestion', label: 'Gestión' },
-    { id: 'contacto', label: 'Contacto' },
-    { id: 'notas', label: 'Notas' },
-    { id: 'emails', label: 'Emails' },
-  ]
+  // Todos los clientes usan la misma ventana; el modo avanzado suma Ficha e Historial.
+  const tabs: { id: string; label: string }[] = advanced
+    ? [
+        { id: 'ficha', label: 'Ficha' },
+        { id: 'historial', label: 'Historial' },
+        { id: 'gestion', label: 'Gestión' },
+        { id: 'contacto', label: 'Contacto' },
+        { id: 'notas', label: 'Notas' },
+        { id: 'emails', label: 'Emails' },
+      ]
+    : [
+        { id: 'contacto', label: 'Contacto' },
+        { id: 'gestion', label: 'Gestión' },
+        { id: 'notas', label: 'Notas' },
+        { id: 'emails', label: 'Emails' },
+      ]
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
@@ -534,7 +516,7 @@ export default function LeadDrawer({
               type="button"
               onClick={() => setTab(t.id)}
               className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === t.id
+                activeTab === t.id
                   ? 'border-brand-orange text-brand-carbon'
                   : 'border-transparent text-brand-gray hover:text-brand-carbon'
               }`}
@@ -547,12 +529,12 @@ export default function LeadDrawer({
 
         <div className="flex-1 space-y-5 overflow-y-auto bg-[#f8f6f2] p-6">
           {warnBlock}
-          {tab === 'ficha' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="profile" />}
-          {tab === 'historial' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="timeline" />}
-          {tab === 'gestion' && <div className="space-y-6 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{manageBlock}</div>}
-          {tab === 'contacto' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{contactBlock}</div>}
-          {tab === 'notas' && <div className="rounded-xl border border-brand-line bg-white p-5 shadow-sm">{notesBlock}</div>}
-          {tab === 'emails' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{emailBlock}</div>}
+          {activeTab === 'ficha' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="profile" />}
+          {activeTab === 'historial' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="timeline" />}
+          {activeTab === 'gestion' && <div className="space-y-6 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{manageBlock}</div>}
+          {activeTab === 'contacto' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{contactBlock}</div>}
+          {activeTab === 'notas' && <div className="rounded-xl border border-brand-line bg-white p-5 shadow-sm">{notesBlock}</div>}
+          {activeTab === 'emails' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{emailBlock}</div>}
         </div>
 
         <div className="border-t border-brand-line bg-white px-6 pb-4">{footerBlock}</div>

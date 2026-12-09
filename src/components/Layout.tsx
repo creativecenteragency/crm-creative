@@ -11,7 +11,7 @@ import { IconBell, IconBriefcase, IconHome, IconChart, IconClock, IconColumns, I
 
 function dueFollowUpsCount(leads: ReturnType<typeof useLeads>['data']): number {
   if (!leads) return 0
-  const today = new Date().toISOString().slice(0, 10)
+  const today = new Date().toLocaleDateString('en-CA')
   return leads.filter(
     (l) => l.next_contact_at && l.next_contact_at.slice(0, 10) <= today && l.status !== 'ganado' && l.status !== 'perdido' && !l.is_spam
   ).length

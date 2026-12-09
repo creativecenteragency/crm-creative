@@ -33,7 +33,7 @@ export default function KanbanPage() {
   return (
     <div className="p-4 sm:p-6 h-full flex flex-col">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold text-brand-carbon">Kanban de leads</h1>
+        <h1 className="font-display text-2xl font-semibold text-brand-carbon">Kanban</h1>
         {hasKommoBoard && (
           <div className="inline-flex rounded-full border border-brand-line bg-white p-0.5 text-xs font-medium">
             {(

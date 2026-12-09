@@ -110,7 +110,7 @@ export default function MetricsPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-5xl">
-      <h1 className="text-lg font-semibold text-brand-carbon">Métricas</h1>
+      <h1 className="font-display text-2xl font-semibold text-brand-carbon">Métricas</h1>
 
       {uncountedCount > 0 && (
         <p className="text-xs text-brand-gray bg-brand-cream border border-brand-line rounded-md px-3 py-2">
