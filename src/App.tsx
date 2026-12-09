@@ -4,6 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import SetPassword from './pages/SetPassword'
+import OAuthConsent from './pages/OAuthConsent'
 import LeadsPage from './pages/LeadsPage'
 import KanbanPage from './pages/KanbanPage'
 import MetricsPage from './pages/MetricsPage'
@@ -30,6 +31,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/oauth/consent" element={<OAuthConsent />} />
 
       <Route
         path="/"

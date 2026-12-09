@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import BrandMark from '../components/BrandMark'
+import { OAUTH_RETURN_KEY } from './OAuthConsent'
 
 export default function Login() {
   const { session, signIn, resetPassword } = useAuth()
@@ -37,7 +38,18 @@ export default function Login() {
     setResetSent(false)
   }
 
-  if (session) return <Navigate to="/" replace />
+  if (session) {
+    // Si veníamos de un pedido de acceso (ChatGPT/Claude), se vuelve a esa pantalla.
+    let back = '/'
+    try {
+      const saved = sessionStorage.getItem(OAUTH_RETURN_KEY)
+      if (saved?.startsWith('/oauth/consent')) back = saved
+      sessionStorage.removeItem(OAUTH_RETURN_KEY)
+    } catch {
+      // sin storage: va al inicio
+    }
+    return <Navigate to={back} replace />
+  }
 
   if (mode === 'forgot') {
     return (

@@ -9,6 +9,17 @@ import { registerServiceWorker } from './lib/push'
 
 registerServiceWorker()
 
+// Supabase arma la dirección de la pantalla de autorización pegando la ruta al final de
+// la dirección del sitio, que termina en "/", y queda ".../crm-creative//oauth/consent".
+// Se normaliza antes de que arranque el router para que la ruta coincida.
+if (/\/{2,}/.test(window.location.pathname)) {
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname.replace(/\/{2,}/g, '/') + window.location.search + window.location.hash
+  )
+}
+
 const queryClient = new QueryClient()
 
 createRoot(document.getElementById('root')!).render(
