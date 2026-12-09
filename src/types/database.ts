@@ -25,6 +25,8 @@ export type Workspace = {
   lead_source: 'forminator' | 'kommo'
   // Etapas propias, en orden. null = las clásicas (ver lib/stages).
   stages: LeadStatus[] | null
+  // 'basic' = ficha clásica; 'advanced' = ficha ampliada + línea de tiempo (piloto).
+  crm_mode: 'basic' | 'advanced'
   field_mapping: Record<string, string>
   created_at: string
 }
@@ -100,6 +102,30 @@ export type PushSubscriptionRow = {
   created_at: string
 }
 
+export type LeadProfile = {
+  company?: string
+  website?: string
+  platform?: string
+  owner?: string
+  ad_budget?: string
+  monthly_sales?: string
+  needs?: string[]
+  next_action?: string
+}
+
+export type LeadInteraction = {
+  id: string
+  lead_id: string
+  workspace_id: string
+  user_id: string | null
+  kind: 'ingreso' | 'contacto' | 'respuesta' | 'reunion' | 'propuesta' | 'seguimiento' | 'otro'
+  occurred_on: string
+  summary: string
+  link: string | null
+  source: string
+  created_at: string
+}
+
 export type LeadNote = {
   id: string
   lead_id: string
@@ -162,6 +188,7 @@ export type Lead = {
   external_id: string | null
   // Origen con nombre cuando no es Forminator ni Kommo (ej. 'Carga manual').
   origin_label: string | null
+  profile: LeadProfile
   // Etiquetas del CRM externo (Kommo). [] en leads que entraron por formulario.
   tags: string[]
   // Seguimiento de origen (Kommo): solo los leads que entraron desde la web lo traen.
@@ -240,6 +267,12 @@ export type Database = {
         Row: KommoSyncState
         Insert: Partial<KommoSyncState> & { workspace_id: string }
         Update: Partial<KommoSyncState>
+        Relationships: []
+      }
+      lead_interactions: {
+        Row: LeadInteraction
+        Insert: Partial<LeadInteraction> & { lead_id: string; workspace_id: string; summary: string }
+        Update: Partial<LeadInteraction>
         Relationships: []
       }
       lead_notes: {

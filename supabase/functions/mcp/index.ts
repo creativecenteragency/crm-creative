@@ -10,7 +10,8 @@
 // desactivado (ella misma valida el token) para poder responder el descubrimiento OAuth.
 //
 // Consulta (listar_clientes, buscar_leads, ver_lead, seguimientos_pendientes, resumen_por_estado) y
-// acciones (crear_lead, cambiar_estado, agendar_seguimiento, anotar, calificar_lead).
+// acciones (crear_lead, cambiar_estado, agendar_seguimiento, anotar, calificar_lead) y, para clientes con
+// CRM avanzado (workspaces.crm_mode), la ficha completa (actualizar_ficha, registrar_interacciones).
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 
@@ -59,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.2.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.3.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -141,9 +142,15 @@ Deno.serve(
             annotations: { readOnlyHint: true },
           },
           async ({ id }) => {
-            const { data, error } = await supabase.from('leads').select(COLUMNAS_LEAD).eq('id', id).maybeSingle()
+            const { data, error } = await supabase.from('leads').select(COLUMNAS_LEAD + ', profile').eq('id', id).maybeSingle()
             if (error) throw new Error(error.message)
             if (!data) throw new Error('No encontré ese lead (o no tenés acceso).')
+            const { data: historial } = await supabase
+              .from('lead_interactions')
+              .select('kind, occurred_on, summary, link')
+              .eq('lead_id', id)
+              .order('occurred_on', { ascending: true })
+              .limit(50)
             const nombres = new Map((await clientes()).map((c: any) => [c.id, c.name]))
             const { data: notas } = await supabase
               .from('lead_notes')
@@ -151,7 +158,7 @@ Deno.serve(
               .eq('lead_id', id)
               .order('created_at', { ascending: false })
               .limit(10)
-            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, notas: notas ?? [] })
+            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, ficha: data.profile ?? {}, historial: historial ?? [], notas: notas ?? [] })
           }
         )
 
@@ -354,6 +361,85 @@ Deno.serve(
             const { error } = await supabase.from('leads').update({ rating: calificacion }).eq('id', id)
             if (error) throw new Error(error.message)
             return texto({ id, calificacion })
+          }
+        )
+
+        server.registerTool(
+          'actualizar_ficha',
+          {
+            description:
+              'Completa o corrige la ficha avanzada de un lead (solo clientes con CRM avanzado, como Creative Center). Solo se modifican los campos que se envían; los demás quedan igual. Cada valor es texto libre tal como lo dijo la persona (ej. presupuesto "$3.000.000 ARS, con posibilidad de escalar").',
+            inputSchema: z.object({
+              id: z.string().uuid(),
+              empresa: z.string().max(160).optional(),
+              sitio_web: z.string().max(300).optional(),
+              plataforma: z.string().max(80).optional().describe('Tiendanube, Shopify, WooCommerce, etc.'),
+              responsable: z.string().max(120).optional(),
+              presupuesto_publicitario: z.string().max(200).optional(),
+              ventas_mensuales: z.string().max(200).optional(),
+              necesidades: z.array(z.string().max(200)).max(20).optional().describe('Reemplaza la lista de necesidades comerciales'),
+              proxima_accion: z.string().max(300).optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async (a) => {
+            const lead = await leadBasico(a.id)
+            const { data: ws } = await supabase.from('workspaces').select('crm_mode').eq('id', lead.workspace_id).maybeSingle()
+            if (ws?.crm_mode !== 'advanced') throw new Error('Este cliente usa el CRM básico: no tiene ficha avanzada. Usá anotar para dejar el dato.')
+            const { data: actual } = await supabase.from('leads').select('profile').eq('id', a.id).maybeSingle()
+            const cambios: Record<string, unknown> = {}
+            if (a.empresa !== undefined) cambios.company = a.empresa
+            if (a.sitio_web !== undefined) cambios.website = a.sitio_web
+            if (a.plataforma !== undefined) cambios.platform = a.plataforma
+            if (a.responsable !== undefined) cambios.owner = a.responsable
+            if (a.presupuesto_publicitario !== undefined) cambios.ad_budget = a.presupuesto_publicitario
+            if (a.ventas_mensuales !== undefined) cambios.monthly_sales = a.ventas_mensuales
+            if (a.necesidades !== undefined) cambios.needs = a.necesidades
+            if (a.proxima_accion !== undefined) cambios.next_action = a.proxima_accion
+            const profile = { ...(actual?.profile ?? {}), ...cambios }
+            const { error } = await supabase.from('leads').update({ profile }).eq('id', a.id)
+            if (error) throw new Error(error.message)
+            return texto({ id: a.id, ficha: profile })
+          }
+        )
+
+        server.registerTool(
+          'registrar_interacciones',
+          {
+            description:
+              'Agrega una o varias interacciones a la línea de tiempo de un lead (solo clientes con CRM avanzado). Sirve para reconstruir el historial de una vez: ingreso, primer contacto, respuesta, reunión, propuesta (con enlace). Cada una con su fecha real.',
+            inputSchema: z.object({
+              id: z.string().uuid(),
+              interacciones: z
+                .array(
+                  z.object({
+                    tipo: z.enum(['ingreso', 'contacto', 'respuesta', 'reunion', 'propuesta', 'seguimiento', 'otro']),
+                    fecha: FECHA,
+                    resumen: z.string().min(1).max(1000),
+                    enlace: z.string().url().optional(),
+                  })
+                )
+                .min(1)
+                .max(30),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false },
+          },
+          async ({ id, interacciones }) => {
+            const lead = await leadBasico(id)
+            const { data: ws } = await supabase.from('workspaces').select('crm_mode').eq('id', lead.workspace_id).maybeSingle()
+            if (ws?.crm_mode !== 'advanced') throw new Error('Este cliente usa el CRM básico: no tiene línea de tiempo. Usá anotar.')
+            const filas = interacciones.map((i) => ({
+              lead_id: id,
+              workspace_id: lead.workspace_id,
+              kind: i.tipo,
+              occurred_on: i.fecha,
+              summary: i.resumen,
+              link: i.enlace ?? null,
+              source: 'chatgpt',
+            }))
+            const { error } = await supabase.from('lead_interactions').insert(filas)
+            if (error) throw new Error(error.message)
+            return texto({ id, agregadas: filas.length })
           }
         )
 

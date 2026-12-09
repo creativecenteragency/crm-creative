@@ -11,6 +11,7 @@ import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '.
 import { supabase } from '../lib/supabase'
 import { leadCountsForMetrics } from '../lib/leadValidity'
 import LeadNotes from './LeadNotes'
+import LeadAdvanced from './LeadAdvanced'
 import { stagesFor } from '../lib/stages'
 import { useKommoSyncState } from '../hooks/useKommoSync'
 import WhatsAppButton from './WhatsAppButton'
@@ -51,6 +52,7 @@ export default function LeadDrawer({
   const { data: templates } = useEmailTemplates(lead.workspace_id)
   const { data: branding } = useWorkspaceBranding(lead.workspace_id)
   const { data: workspace } = useWorkspace(lead.workspace_id)
+  const advanced = workspace?.crm_mode === 'advanced'
   const { data: kommoState } = useKommoSyncState(lead.workspace_id)
   const countsForMetrics = leadCountsForMetrics(lead, kommoState?.valid_tags)
   const { data: leadEmails, isLoading: emailsLoading } = useLeadEmails(lead.id)
@@ -151,7 +153,7 @@ export default function LeadDrawer({
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-white h-full shadow-xl p-6 overflow-y-auto space-y-6 flex flex-col">
+      <div className={`relative w-full ${advanced ? 'max-w-xl bg-brand-cream/40' : 'max-w-md bg-white'} h-full shadow-xl p-6 overflow-y-auto space-y-6 flex flex-col`}>
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-semibold text-brand-carbon">
@@ -170,6 +172,8 @@ export default function LeadDrawer({
             para las métricas. Si se le agrega una en Kommo, pasa a contar en la próxima sincronización.
           </p>
         )}
+
+        {advanced && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} />}
 
         <div className="space-y-2 text-sm">
           <Field label="Email" value={lead.email} />
