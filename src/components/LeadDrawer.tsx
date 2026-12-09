@@ -488,6 +488,39 @@ export default function LeadDrawer({
               {lead.first_name} {lead.last_name}
             </h2>
             <p className="text-xs text-slate-500">Ingresó el {new Date(lead.created_at).toLocaleString('es-AR')}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full bg-brand-carbon px-2.5 py-1 font-medium text-brand-orange">{STATUS_LABELS[status] ?? status}</span>
+              {rating && (
+                <span
+                  className={`rounded-full px-2.5 py-1 font-medium ${
+                    rating === 'bueno' ? 'bg-green-100 text-green-700' : rating === 'malo' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  {RATING_LABELS[rating]}
+                </span>
+              )}
+              {nextContactAt && (
+                <span
+                  className={`rounded-full px-2.5 py-1 font-medium ${
+                    nextContactAt < addDays(0) ? 'bg-red-100 text-red-700' : 'bg-sky-100 text-sky-700'
+                  }`}
+                >
+                  {nextContactAt < addDays(0) ? 'Vencido · ' : 'Próx. contacto · '}
+                  {new Date(nextContactAt + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })}
+                </span>
+              )}
+              {lead.phone && (
+                <span className="flex items-center gap-1.5 text-slate-600">
+                  {lead.phone}
+                  <WhatsAppButton phone={lead.phone} />
+                </span>
+              )}
+              {lead.email && (
+                <a href={`mailto:${lead.email}`} className="text-slate-600 hover:text-brand-orange-dark hover:underline">
+                  {lead.email}
+                </a>
+              )}
+            </div>
           </div>
           <button onClick={onClose} className="shrink-0 rounded-md px-2 py-1 text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-600">
             Cerrar ✕
