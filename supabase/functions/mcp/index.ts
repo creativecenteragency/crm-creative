@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.6.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.6.1' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -511,7 +511,10 @@ Deno.serve(
             desde: c.since,
             baja: c.ended_on,
             motivo_baja: c.end_reason,
-            servicios: c.services,
+            industrias: c.industries,
+            publico: c.audience,
+            servicios_fee: c.fee_services,
+            servicios_one_shot: c.oneshot_services,
             abono_mensual: c.monthly_fee,
             moneda: c.fee_currency,
             notas: c.notes,
@@ -543,10 +546,10 @@ Deno.serve(
           'cartera_clientes',
           {
             description:
-              'Lista la cartera de clientes de la agencia (actuales, pausados y ex clientes) con servicios, abono mensual y cuántas oportunidades abiertas tiene cada uno. Es distinta de listar_clientes, que lista los workspaces del CRM. Solo en workspaces con CRM avanzado.',
+              'Lista la cartera de clientes de la agencia (actuales, con trabajo finalizado, no activos y bajas) con industria, público, servicios con fee, servicios one shot, abono mensual y cuántas oportunidades abiertas tiene cada uno. Es distinta de listar_clientes, que lista los workspaces del CRM. Solo en workspaces con CRM avanzado.',
             inputSchema: z.object({
               cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
-              estado: z.enum(['activo', 'pausado', 'ex']).optional(),
+              estado: z.enum(['activo', 'finalizado', 'no_activo', 'baja']).optional().describe('activo, finalizado (Trabajo finalizado), no_activo, baja (Baja definitiva)'),
             }),
             annotations: { readOnlyHint: true },
           },
@@ -566,12 +569,16 @@ Deno.serve(
           'guardar_cliente',
           {
             description:
-              'Crea un cliente de la cartera (actual o ex) o, si se indica id, modifica uno existente (solo cambia los campos enviados). Para crear, nombre es obligatorio. Para dar de baja: estado "ex" con baja y motivo_baja.',
+              'Crea un cliente de la cartera o, si se indica id, modifica uno existente (solo cambia los campos enviados). Para crear, nombre es obligatorio. Estados: activo, finalizado (trabajo finalizado), no_activo, baja (baja definitiva; con baja y motivo_baja). Servicios con fee = recurrentes (Meta Ads, Google Ads, Redes orgánicas...); servicios one shot = proyectos puntuales (Tienda Online, Piezas gráficas, Manual de Marca, Diseño de Logo, Desarrollo Web, Landing...).',
             inputSchema: z.object({
               cliente: z.string().describe('Nombre del workspace, ej: Creative Center'),
               id: z.string().uuid().optional().describe('Id del cliente a modificar; omitir para crear uno nuevo'),
               nombre: z.string().min(1).max(160).optional(),
-              estado: z.enum(['activo', 'pausado', 'ex']).optional(),
+              estado: z.enum(['activo', 'finalizado', 'no_activo', 'baja']).optional(),
+              industrias: z.array(z.string().max(60)).max(10).optional(),
+              publico: z.enum(['B2C', 'B2B', 'B2C/B2B']).optional(),
+              servicios_fee: z.array(z.string().max(60)).max(20).optional(),
+              servicios_one_shot: z.array(z.string().max(60)).max(20).optional(),
               contacto: z.string().max(160).optional(),
               email: z.string().max(160).optional(),
               telefono: z.string().max(60).optional(),
@@ -579,7 +586,6 @@ Deno.serve(
               desde: FECHA.optional(),
               baja: FECHA.optional(),
               motivo_baja: z.string().max(500).optional(),
-              servicios: z.array(z.string().max(60)).max(20).optional(),
               abono_mensual: z.number().min(0).optional(),
               moneda: MONEDA.optional(),
               notas: z.string().max(4000).optional(),
@@ -599,7 +605,10 @@ Deno.serve(
             if (a.desde !== undefined) c.since = a.desde
             if (a.baja !== undefined) c.ended_on = a.baja
             if (a.motivo_baja !== undefined) c.end_reason = a.motivo_baja
-            if (a.servicios !== undefined) c.services = a.servicios
+            if (a.industrias !== undefined) c.industries = a.industrias
+            if (a.publico !== undefined) c.audience = a.publico
+            if (a.servicios_fee !== undefined) c.fee_services = a.servicios_fee
+            if (a.servicios_one_shot !== undefined) c.oneshot_services = a.servicios_one_shot
             if (a.abono_mensual !== undefined) c.monthly_fee = a.abono_mensual
             if (a.moneda !== undefined) c.fee_currency = a.moneda
             if (a.notas !== undefined) c.notes = a.notas

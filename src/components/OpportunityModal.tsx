@@ -111,7 +111,7 @@ export default function OpportunityModal({
                 {clients.map((c) => (
                   <option key={c.id} value={`c:${c.id}`}>
                     {c.name}
-                    {c.status === 'ex' ? ' (ex cliente)' : ''}
+                    {c.status === 'baja' ? ' (baja)' : ''}
                   </option>
                 ))}
               </optgroup>

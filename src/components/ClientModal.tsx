@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import type { Client, ClientStatus, Currency, Opportunity } from '../types/database'
+import type { Client, ClientAudience, ClientStatus, Currency, Opportunity } from '../types/database'
+import TagInput from './TagInput'
+import { CLIENT_STATUS_LABEL, FEE_SERVICE_SUGGESTIONS, ONESHOT_SUGGESTIONS } from '../lib/clientFields'
 import { formatMoney, useDeleteClient, useSaveClient } from '../hooks/useClients'
 import { OPP_STAGES } from './OpportunityModal'
 
@@ -11,6 +13,7 @@ export default function ClientModal({
   client,
   opportunities,
   canDelete,
+  industrySuggestions,
   onClose,
   onNewOpportunity,
   onOpenOpportunity,
@@ -19,6 +22,7 @@ export default function ClientModal({
   client?: Client
   opportunities: Opportunity[]
   canDelete: boolean
+  industrySuggestions: string[]
   onClose: () => void
   onNewOpportunity: (clientId: string) => void
   onOpenOpportunity: (o: Opportunity) => void
@@ -34,7 +38,10 @@ export default function ClientModal({
   const [since, setSince] = useState(client?.since ?? '')
   const [endedOn, setEndedOn] = useState(client?.ended_on ?? '')
   const [endReason, setEndReason] = useState(client?.end_reason ?? '')
-  const [services, setServices] = useState((client?.services ?? []).join(', '))
+  const [industries, setIndustries] = useState<string[]>(client?.industries ?? [])
+  const [audience, setAudience] = useState<ClientAudience | ''>(client?.audience ?? '')
+  const [feeServices, setFeeServices] = useState<string[]>(client?.fee_services ?? [])
+  const [oneshot, setOneshot] = useState<string[]>(client?.oneshot_services ?? [])
   const [fee, setFee] = useState(client?.monthly_fee != null ? String(client.monthly_fee) : '')
   const [currency, setCurrency] = useState<Currency>(client?.fee_currency ?? 'ARS')
   const [notes, setNotes] = useState(client?.notes ?? '')
@@ -53,9 +60,12 @@ export default function ClientModal({
         website: website.trim() || null,
         status,
         since: since || null,
-        ended_on: status === 'ex' ? endedOn || null : null,
-        end_reason: status === 'ex' ? endReason.trim() || null : null,
-        services: services.split(',').map((s) => s.trim()).filter(Boolean),
+        ended_on: status === 'baja' ? endedOn || null : null,
+        end_reason: status === 'baja' ? endReason.trim() || null : null,
+        industries,
+        audience: audience || null,
+        fee_services: feeServices,
+        oneshot_services: oneshot,
         monthly_fee: fee.trim() === '' ? null : Number(fee.replace(',', '.')),
         fee_currency: currency,
         notes: notes.trim() || null,
@@ -93,9 +103,11 @@ export default function ClientModal({
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-500">Estado</label>
               <select value={status} onChange={(e) => setStatus(e.target.value as ClientStatus)} className={inputCls}>
-                <option value="activo">Activo</option>
-                <option value="pausado">Pausado</option>
-                <option value="ex">Ex cliente</option>
+                {(Object.keys(CLIENT_STATUS_LABEL) as ClientStatus[]).map((s) => (
+                  <option key={s} value={s}>
+                    {CLIENT_STATUS_LABEL[s]}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -132,11 +144,30 @@ export default function ClientModal({
               </div>
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-500">Servicios contratados (separados por coma)</label>
-            <input value={services} onChange={(e) => setServices(e.target.value)} placeholder="Ads, Redes, Web" className={inputCls} />
+          <div className="grid grid-cols-[1fr_150px] gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-500">Industria / categoría</label>
+              <TagInput value={industries} onChange={setIndustries} suggestions={industrySuggestions} placeholder="Ej: Bazar, Óptica…" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-500">Público</label>
+              <select value={audience} onChange={(e) => setAudience(e.target.value as ClientAudience | '')} className={inputCls}>
+                <option value="">—</option>
+                <option value="B2C">B2C</option>
+                <option value="B2B">B2B</option>
+                <option value="B2C/B2B">B2C/B2B</option>
+              </select>
+            </div>
           </div>
-          {status === 'ex' && (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Servicios con fee (recurrentes)</label>
+            <TagInput value={feeServices} onChange={setFeeServices} suggestions={FEE_SERVICE_SUGGESTIONS} placeholder="Meta Ads, Google Ads, Redes orgánicas…" chipClass="bg-pink-100 text-pink-700" />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Servicios One Shot (proyectos puntuales)</label>
+            <TagInput value={oneshot} onChange={setOneshot} suggestions={ONESHOT_SUGGESTIONS} placeholder="Tienda online, Logo, Desarrollo web…" chipClass="bg-violet-100 text-violet-700" />
+          </div>
+          {status === 'baja' && (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-500">Fecha de baja</label>

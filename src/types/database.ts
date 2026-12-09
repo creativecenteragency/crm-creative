@@ -137,7 +137,8 @@ export type LeadNote = {
   created_at: string
 }
 
-export type ClientStatus = 'activo' | 'pausado' | 'ex'
+export type ClientStatus = 'activo' | 'finalizado' | 'no_activo' | 'baja'
+export type ClientAudience = 'B2C' | 'B2B' | 'B2C/B2B'
 export type Currency = 'ARS' | 'USD'
 
 export type Client = {
@@ -153,7 +154,11 @@ export type Client = {
   since: string | null
   ended_on: string | null
   end_reason: string | null
-  services: string[]
+  industries: string[]
+  audience: ClientAudience | null
+  // Servicios recurrentes (con fee) y proyectos puntuales (one shot).
+  fee_services: string[]
+  oneshot_services: string[]
   monthly_fee: number | null
   fee_currency: Currency
   notes: string | null
