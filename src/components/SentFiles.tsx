@@ -56,10 +56,9 @@ export default function SentFiles({ workspaceId, leadId, clientId }: { workspace
   })
 
   const { data: sends = [] } = useQuery({
-    queryKey: ['resource-sends', leadId],
-    enabled: Boolean(leadId),
+    queryKey: ['resource-sends', leadId ?? clientId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('resource_sends').select('*').eq('lead_id', leadId!)
+      const { data, error } = await supabase.from('resource_sends').select('*').eq(column, (leadId ?? clientId)!)
       if (error) throw error
       return data
     },

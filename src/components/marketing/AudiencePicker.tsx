@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { TAG_CATEGORIES } from '../../hooks/useMarketing'
+import { CLIENT_STATUS_LABEL } from '../../lib/clientFields'
 import { LOST_REASONS } from '../../lib/lostReasons'
 import type { AudienceFilter, MarketingTag, TagCategory } from '../../types/database'
 
@@ -72,6 +73,17 @@ export default function AudiencePicker({
             ))}
         </Row>
       ))}
+      <Row label="Clientes">
+        {Object.entries(CLIENT_STATUS_LABEL).map(([v, label]) => (
+          <Chip key={v} active={!!value.client_statuses?.includes(v)} onClick={() => onChange({ ...value, client_statuses: toggle(value.client_statuses, v) })}>
+            {label}
+          </Chip>
+        ))}
+        <span className="w-full text-[11px] text-brand-gray">
+          Si elegís solo clientes, no se envía a leads.
+          {(value.client_ids?.length || value.lead_ids?.length) ? ` Además hay ${(value.client_ids?.length ?? 0) + (value.lead_ids?.length ?? 0)} contactos elegidos uno por uno.` : ''}
+        </span>
+      </Row>
       <Row label="Excluir">
         <select
           value=""

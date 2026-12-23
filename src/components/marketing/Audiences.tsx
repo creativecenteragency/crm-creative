@@ -106,7 +106,7 @@ export default function Audiences({ workspaceId, onCreate }: { workspaceId: stri
                   type="checkbox"
                   aria-label="Elegir todos"
                   checked={people.length > 0 && selected.length === people.length}
-                  onChange={(e) => setSelected(e.target.checked ? people.map((p) => p.lead_id) : [])}
+                  onChange={(e) => setSelected(e.target.checked ? people.map((p) => p.lead_id!) : [])}
                 />
               </th>
               <th className="p-2">Contacto</th>
@@ -117,13 +117,13 @@ export default function Audiences({ workspaceId, onCreate }: { workspaceId: stri
           </thead>
           <tbody>
             {people.map((p) => (
-              <tr key={p.lead_id} className="border-t border-brand-line">
+              <tr key={p.lead_id!} className="border-t border-brand-line">
                 <td className="p-2">
                   <input
                     type="checkbox"
                     aria-label={`Elegir ${p.name}`}
-                    checked={selected.includes(p.lead_id)}
-                    onChange={() => setSelected((s) => (s.includes(p.lead_id) ? s.filter((x) => x !== p.lead_id) : [...s, p.lead_id]))}
+                    checked={selected.includes(p.lead_id!)}
+                    onChange={() => setSelected((s) => (s.includes(p.lead_id!) ? s.filter((x) => x !== p.lead_id!) : [...s, p.lead_id!]))}
                   />
                 </td>
                 <td className="p-2">
@@ -132,7 +132,7 @@ export default function Audiences({ workspaceId, onCreate }: { workspaceId: stri
                 </td>
                 <td className="p-2 text-xs">{lostReason(p.lost_reason)?.label ?? p.status}</td>
                 <td className="p-2 text-xs">{p.mkt_tags.join(', ')}</td>
-                <td className="p-2 text-xs">{received(p.lead_id)}</td>
+                <td className="p-2 text-xs">{received(p.lead_id!)}</td>
               </tr>
             ))}
           </tbody>

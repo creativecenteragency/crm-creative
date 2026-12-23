@@ -48,19 +48,22 @@ export default function CampaignEditor({
 
   // La vista previa la arma la misma función que envía.
   const [previewId, setPreviewId] = useState('')
-  const contact = people.find((p) => p.lead_id === previewId) ?? people[0]
-  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), post_html: postHtml, button_label: buttonLabel.trim() || null, resource_id: resourceId || null, sender_id: senderId || null, filter })
+  const contact = people.find((p) => (p.client_id ?? p.lead_id) === previewId) ?? people[0]
+  const contactId = contact ? (contact.client_id ?? contact.lead_id) : null
+  const overrides = campaign?.overrides ?? {}
+  const ownTexts = Object.keys(overrides).length
+  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), post_html: postHtml, button_label: buttonLabel.trim() || null, overrides, resource_id: resourceId || null, sender_id: senderId || null, filter })
   const [settled, setSettled] = useState(draft)
   useEffect(() => {
     const t = setTimeout(() => setSettled(draft), 700)
     return () => clearTimeout(t)
   }, [draft])
   const { data: preview, isError: previewFailed } = useQuery({
-    queryKey: ['campaign-preview', workspaceId, contact?.lead_id, settled],
+    queryKey: ['campaign-preview', workspaceId, contactId, settled],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await supabase.functions.invoke('send-lead-email', {
-        body: { workspace_id: workspaceId, preview: true, lead_id: contact?.lead_id, draft: JSON.parse(settled) },
+        body: { workspace_id: workspaceId, preview: true, recipient_id: contactId, draft: JSON.parse(settled) },
       })
       if (error) throw error
       return data as { subject: string; html: string; missing: string[]; group_missing: Record<string, number> }
@@ -114,7 +117,7 @@ export default function CampaignEditor({
       if (action === 'save') return setMessage({ ok: true, text: 'Borrador guardado.' })
       if (action === 'test') {
         const { data, error } = await supabase.functions.invoke('send-lead-email', {
-          body: { workspace_id: workspaceId, campaign_id: campaignId, test: true, lead_id: contact?.lead_id },
+          body: { workspace_id: workspaceId, campaign_id: campaignId, test: true, recipient_id: contactId },
         })
         if (error) throw error
         return setMessage({ ok: true, text: `Prueba enviada a ${data.test_to}.` })
@@ -195,6 +198,7 @@ export default function CampaignEditor({
               Enviar a {people.length}
             </button>
           </div>
+          {ownTexts > 0 && <p className="text-xs text-brand-gray">{ownTexts} destinatarios tienen texto propio (cargado desde ChatGPT). Lo que edites acá vale para el resto.</p>}
           {incomplete.length > 0 && (
             <p className="text-sm text-amber-700">
               Sin dato y sin texto alternativo: {incomplete.map(([n, count]) => `{${n}} en ${count} contactos`).join(', ')}. Así no se puede enviar.
@@ -205,9 +209,9 @@ export default function CampaignEditor({
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-xs text-brand-gray">
             Ver como
-            <select value={contact?.lead_id ?? ''} onChange={(e) => setPreviewId(e.target.value)} className={inputCls}>
+            <select value={contactId ?? ''} onChange={(e) => setPreviewId(e.target.value)} className={inputCls}>
               {people.map((p) => (
-                <option key={p.lead_id} value={p.lead_id}>
+                <option key={p.client_id ?? p.lead_id} value={(p.client_id ?? p.lead_id)!}>
                   {p.name || p.email}
                 </option>
               ))}

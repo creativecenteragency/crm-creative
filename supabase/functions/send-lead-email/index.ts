@@ -245,22 +245,60 @@ function buttonText(source: unknown, title: string, vars: Record<string, string>
   return raw ? personalize(raw, vars, missing, false) : `Ver ${title}`
 }
 
-// Cuántos contactos del grupo quedarían con una frase incompleta, por variable.
+const CLIENT_COLUMNS = 'id, name, contact_name, email, website, unsubscribed_at'
+
+// Variables de un cliente de la cartera. {nombre} es la persona de contacto, no el negocio.
 // deno-lint-ignore no-explicit-any
-async function groupMissing(admin: any, workspaceId: string, filter: unknown, resourceId: string | null, texts: string[]) {
-  const { data: audience, error } = await admin.rpc('campaign_audience', { p_workspace: workspaceId, p_filter: { ...(filter as object), resource_id: resourceId } })
-  if (error) throw new Error(error.message)
-  const ids = (audience ?? []).map((a: { lead_id: string }) => a.lead_id)
-  const counts: Record<string, number> = {}
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data: leads } = await admin.from('leads').select(LEAD_COLUMNS).in('id', ids.slice(i, i + 100))
-    for (const lead of leads ?? []) {
-      const missing = new Set<string>()
-      for (const t of texts) personalize(t, leadVars(lead), missing, false)
-      for (const name of missing) counts[name] = (counts[name] ?? 0) + 1
-    }
+function clientVars(client: any): Record<string, string> {
+  const contact = String(client?.contact_name ?? '').trim()
+  return {
+    ...Object.fromEntries(VARIABLES.map((v) => [v, ''])),
+    nombre: contact,
+    primer_nombre: firstName(contact),
+    empresa: String(client?.name ?? '').trim(),
+    website: String(client?.website ?? '').trim(),
   }
-  return { total: ids.length, counts }
+}
+
+// Asunto, cuerpo, bloque posterior y botón de un destinatario: su texto propio o el de la campaña.
+// deno-lint-ignore no-explicit-any
+function textsFor(c: any, id: string | null | undefined) {
+  const own = (id && c.overrides?.[id]) || {}
+  return { subject: String(own.subject ?? c.subject), body: String(own.body_html ?? c.body_html), post: String(own.post_html ?? c.post_html ?? '') }
+}
+
+// Datos de varios destinatarios, sean leads o clientes, indexados por su id.
+// deno-lint-ignore no-explicit-any
+async function loadVars(admin: any, workspaceId: string, leadIds: string[], clientIds: string[]) {
+  const vars: Record<string, Record<string, string>> = {}
+  for (let i = 0; i < leadIds.length; i += 100) {
+    const { data } = await admin.from('leads').select(LEAD_COLUMNS).eq('workspace_id', workspaceId).in('id', leadIds.slice(i, i + 100))
+    for (const lead of data ?? []) vars[lead.id] = leadVars(lead)
+  }
+  for (let i = 0; i < clientIds.length; i += 100) {
+    const { data } = await admin.from('clients').select(CLIENT_COLUMNS).eq('workspace_id', workspaceId).in('id', clientIds.slice(i, i + 100))
+    for (const client of data ?? []) vars[client.id] = clientVars(client)
+  }
+  return vars
+}
+
+// Cuántos destinatarios quedarían con una frase incompleta, por variable.
+// deno-lint-ignore no-explicit-any
+async function groupMissing(admin: any, workspaceId: string, c: any) {
+  const { data: audience, error } = await admin.rpc('campaign_audience', { p_workspace: workspaceId, p_filter: { ...c.filter, resource_id: c.resource_id ?? null } })
+  if (error) throw new Error(error.message)
+  // deno-lint-ignore no-explicit-any
+  const rows = (audience ?? []) as any[]
+  const vars = await loadVars(admin, workspaceId, rows.filter((a) => a.lead_id).map((a) => a.lead_id), rows.filter((a) => a.client_id).map((a) => a.client_id))
+  const counts: Record<string, number> = {}
+  for (const a of rows) {
+    const id = a.client_id ?? a.lead_id
+    const texts = textsFor(c, id)
+    const missing = new Set<string>()
+    for (const t of [texts.subject, texts.body, texts.post, c.button_label ?? '']) personalize(t, vars[id] ?? {}, missing, false)
+    for (const name of missing) counts[name] = (counts[name] ?? 0) + 1
+  }
+  return { total: rows.length, counts }
 }
 
 // Envía una campaña en tandas. Con test=true manda una sola prueba al usuario, sin registrar nada.
@@ -277,11 +315,12 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     ? await admin.from('resources').select('*').eq('id', c.resource_id).eq('workspace_id', o.workspace_id).maybeSingle()
     : { data: null }
 
-  function compose(vars: Record<string, string>, link: string | null, unsubscribeLink: string) {
+  function compose(vars: Record<string, string>, link: string | null, unsubscribeLink: string, id?: string | null) {
     const missing = new Set<string>()
-    const content = personalize(c.body_html, vars, missing, true)
-    const subjectLine = personalize(c.subject, vars, missing, false)
-    const post = postBlock(c.post_html, vars, missing)
+    const texts = textsFor(c, id)
+    const content = personalize(texts.body, vars, missing, true)
+    const subjectLine = personalize(texts.subject, vars, missing, false)
+    const post = postBlock(texts.post, vars, missing)
     const label = resource ? buttonText(c.button_label, resource.title, vars, missing) : ''
     const button = link && resource ? emailButton(link, label, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
     const mail = {
@@ -292,10 +331,11 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     return { mail, missing: [...missing], content: stripHtml(content), postContent: post.text, buttonLabel: label }
   }
 
+  // Destinatario elegido para la vista previa o la prueba: un lead o un cliente.
   async function contactVars() {
-    if (!o.lead_id) return null
-    const { data: lead } = await admin.from('leads').select(LEAD_COLUMNS).eq('id', o.lead_id).eq('workspace_id', o.workspace_id).maybeSingle()
-    return lead ? leadVars(lead) : null
+    if (!o.recipient_id) return null
+    const vars = await loadVars(admin, o.workspace_id, [o.recipient_id], [o.recipient_id])
+    return vars[o.recipient_id] ?? null
   }
   // Sin contacto elegido se muestra cada variable entre corchetes.
   const sample = Object.fromEntries(VARIABLES.map((v) => [v, `[${v}]`]))
@@ -311,13 +351,13 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
 
   if (o.preview) {
     const vars = await contactVars()
-    const { mail, missing, content, postContent, buttonLabel } = compose(vars ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`)
-    const group = c.filter ? await groupMissing(admin, o.workspace_id, c.filter, c.resource_id ?? null, [c.subject, c.body_html, c.post_html ?? '', c.button_label ?? '']) : null
+    const { mail, missing, content, postContent, buttonLabel } = compose(vars ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`, o.recipient_id)
+    const group = c.filter ? await groupMissing(admin, o.workspace_id, c) : null
     return json({ subject: mail.subject, html: mail.html, content, post_content: postContent, button_label: buttonLabel, missing, data: vars, group_total: group?.total, group_missing: group?.counts ?? {} })
   }
 
   if (o.test) {
-    const { mail } = compose((await contactVars()) ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`)
+    const { mail } = compose((await contactVars()) ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`, o.recipient_id)
     const fail = await deliver(o.user.email, { ...mail, subject: `[PRUEBA] ${mail.subject}` })
     return fail ? json({ error: fail.detail }, 502) : json({ ok: true, test_to: o.user.email })
   }
@@ -327,18 +367,18 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     const { data: audience, error } = await admin.rpc('campaign_audience', { p_workspace: o.workspace_id, p_filter: { ...c.filter, resource_id: c.resource_id } })
     if (error) return json({ error: error.message }, 500)
     if (!audience?.length) return json({ error: 'empty_audience' }, 400)
-    const group = await groupMissing(admin, o.workspace_id, c.filter, c.resource_id, [c.subject, c.body_html, c.post_html ?? '', c.button_label ?? ''])
+    const group = await groupMissing(admin, o.workspace_id, c)
     if (Object.keys(group.counts).length) return json({ error: 'missing_variables', detail: group.counts }, 400)
     const { data: claimed } = await admin.from('campaigns').update({ status: 'enviando' }).eq('id', c.id).eq('status', 'borrador').select('id')
     if (!claimed?.length) return json({ error: 'already_started' }, 409)
-    const rows = audience.map((a: { lead_id: string; email: string }) => ({ campaign_id: c.id, workspace_id: o.workspace_id, lead_id: a.lead_id, email: a.email }))
+    const rows = audience.map((a: { lead_id: string | null; client_id?: string | null; email: string }) => ({ campaign_id: c.id, workspace_id: o.workspace_id, lead_id: a.lead_id ?? null, client_id: a.client_id ?? null, email: a.email }))
     const { error: insertError } = await admin.from('campaign_recipients').insert(rows)
     if (insertError) return json({ error: insertError.message }, 500)
   }
 
   const { data: pending } = await admin
     .from('campaign_recipients')
-    .select(`id, lead_id, email, leads(${LEAD_COLUMNS})`)
+    .select(`id, lead_id, client_id, email, leads(${LEAD_COLUMNS}), clients(${CLIENT_COLUMNS})`)
     .eq('campaign_id', c.id)
     .eq('status', 'pendiente')
     .limit(40)
@@ -347,12 +387,15 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
   let failed = 0
   let stopped: string | null = null
   for (const r of pending ?? []) {
-    if (r.leads?.unsubscribed_at) {
+    const recipientId = r.client_id ?? r.lead_id
+    const target = { lead_id: r.lead_id ?? null, client_id: r.client_id ?? null }
+    const vars = r.client_id ? clientVars(r.clients) : leadVars(r.leads)
+    if (r.leads?.unsubscribed_at || r.clients?.unsubscribed_at) {
       await admin.from('campaign_recipients').update({ status: 'omitido' }).eq('id', r.id)
       continue
     }
     const unsubscribeLink = `${APP_URL}/baja/${r.id}`
-    if (compose(leadVars(r.leads), null, unsubscribeLink).missing.length) {
+    if (compose(vars, null, unsubscribeLink, recipientId).missing.length) {
       await admin.from('campaign_recipients').update({ status: 'omitido', error: 'Faltan datos para personalizar' }).eq('id', r.id)
       continue
     }
@@ -361,10 +404,10 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     if (!mine?.length) continue
     let token: string | null = null
     if (resource) {
-      const { data: s } = await admin.from('resource_sends').insert({ workspace_id: o.workspace_id, resource_id: resource.id, lead_id: r.lead_id }).select('token').single()
+      const { data: s } = await admin.from('resource_sends').insert({ workspace_id: o.workspace_id, resource_id: resource.id, ...target }).select('token').single()
       token = s?.token ?? null
     }
-    const { mail } = compose(leadVars(r.leads), token ? `${APP_URL}/r/${token}` : null, unsubscribeLink)
+    const { mail } = compose(vars, token ? `${APP_URL}/r/${token}` : null, unsubscribeLink, recipientId)
     const fail = await deliver(r.email, mail)
     if (fail) {
       if (token) await admin.from('resource_sends').delete().eq('token', token)
@@ -380,9 +423,12 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     }
     sent += 1
     await admin.from('campaign_recipients').update({ resource_send_id: token }).eq('id', r.id)
-    await admin.from('lead_emails').insert({ lead_id: r.lead_id, workspace_id: o.workspace_id, template_slot: null, subject: mail.subject, body_html: mail.html, sent_by: o.user.id })
+    if (r.lead_id) await admin.from('lead_emails').insert({ lead_id: r.lead_id, workspace_id: o.workspace_id, template_slot: null, subject: mail.subject, body_html: mail.html, sent_by: o.user.id })
     if (resource) {
-      await admin.from('sent_files').insert({ workspace_id: o.workspace_id, lead_id: r.lead_id, title: resource.title, kind: 'archivo', url: resource.url, channel: 'email', note: `Campaña: ${c.name}`, user_id: o.user.id, resource_send_id: token })
+      await admin.from('sent_files').insert({ workspace_id: o.workspace_id, ...target, title: resource.title, kind: 'archivo', url: resource.url, channel: 'email', note: `Campaña: ${c.name}`, user_id: o.user.id, resource_send_id: token })
+    } else if (r.client_id) {
+      // Los clientes guardan su historial en los archivos enviados.
+      await admin.from('sent_files').insert({ workspace_id: o.workspace_id, client_id: r.client_id, title: `Email: ${mail.subject}`, kind: 'archivo', channel: 'email', note: `Campaña: ${c.name}`, user_id: o.user.id })
     } else {
       await admin.from('lead_interactions').insert({ lead_id: r.lead_id, workspace_id: o.workspace_id, user_id: o.user.id, kind: 'contacto', channel: 'email', occurred_on: new Date().toISOString().slice(0, 10), summary: `Campaña de marketing: ${c.name} — ${mail.subject}`, source: 'marketing' })
     }
@@ -409,7 +455,7 @@ Deno.serve(async (req) => {
   const token = authHeader.replace('Bearer ', '')
   if (!token) return json({ error: 'missing_auth' }, 401)
 
-  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html, button_label, content_html } = await req.json().catch(() => ({}))
+  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html, button_label, content_html, recipient_id } = await req.json().catch(() => ({}))
   const isResource = Boolean(resource_id && lead_id && !campaign_id && !draft)
   if (!workspace_id || (!isResource && !campaign_id && !draft && (!Array.isArray(emails) || emails.length === 0))) {
     return json({ error: 'missing_fields' }, 400)
@@ -523,7 +569,7 @@ Deno.serve(async (req) => {
   }
 
   if (campaign_id || draft) {
-    return await sendCampaign(admin, { workspace_id, campaign_id, draft, lead_id, preview: Boolean(preview), test: Boolean(test), user: userData.user, from, replyTo, workspaceName: brandName, brand })
+    return await sendCampaign(admin, { workspace_id, campaign_id, draft, recipient_id: recipient_id ?? lead_id, preview: Boolean(preview), test: Boolean(test), user: userData.user, from, replyTo, workspaceName: brandName, brand })
   }
 
   let sent = 0

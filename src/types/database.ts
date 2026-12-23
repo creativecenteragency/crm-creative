@@ -280,7 +280,8 @@ export type ResourceSend = {
   token: string
   workspace_id: string
   resource_id: string
-  lead_id: string
+  lead_id: string | null
+  client_id: string | null
   first_opened_at: string | null
   opens: number
   created_at: string
@@ -300,6 +301,9 @@ export type LeadsColumnPreferences = {
 export type TagCategory = 'plataforma' | 'rubro' | 'situacion' | 'interes'
 export type MarketingTag = { id: string; workspace_id: string; name: string; category: TagCategory }
 export type AudienceFilter = {
+  lead_ids?: string[]
+  client_ids?: string[]
+  client_statuses?: string[]
   reasons?: string[]
   statuses?: string[]
   tags?: string[]
@@ -319,14 +323,16 @@ export type Campaign = {
   sender_id?: string | null
   post_html?: string | null
   button_label?: string | null
+  overrides?: Record<string, unknown>
   created_at: string
   sent_at: string | null
 }
-export type AudienceRow = { lead_id: string; name: string; email: string; status: string; lost_reason: string | null; mkt_tags: string[] }
+export type AudienceRow = { lead_id: string | null; client_id: string | null; name: string; email: string; status: string; lost_reason: string | null; mkt_tags: string[] }
 export type CampaignRecipientStatus = {
   id: string
   campaign_id: string
-  lead_id: string
+  lead_id: string | null
+  client_id: string | null
   name: string
   email: string
   status: string

@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.20.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.21.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -675,13 +675,19 @@ Deno.serve(
 
         const FILTRO = z
           .object({
+            lead_ids: z.array(z.string().uuid()).max(500).optional().describe('Leads puntuales'),
+            cliente_ids: z.array(z.string().uuid()).max(500).optional().describe('Clientes puntuales de la cartera (ids de cartera_clientes)'),
+            estados_clientes: z
+              .array(z.enum(['activa', 'recurrente', 'en_trabajo', 'finalizado', 'no_activo', 'baja']))
+              .optional()
+              .describe('Todos los clientes de la cartera en esos estados'),
             motivos: z.array(z.enum(['sin_respuesta', 'no_ahora', 'precio', 'otra_agencia'])).optional().describe('Motivo de pérdida'),
             estados: z.array(z.enum(ESTADOS)).optional(),
             etiquetas: z.array(z.string()).optional().describe('Entre categorías distintas exige todas; dentro de una categoría alcanza con una'),
             excluir_etiquetas: z.array(z.string()).optional(),
           })
-          .describe('Grupo de destinatarios. Vacío = todos los contactables. Los "no contactar", las bajas, los ganados y el spam quedan siempre afuera.')
-        const aFiltro = (f: any) => ({ reasons: f?.motivos ?? [], statuses: f?.estados ?? [], tags: f?.etiquetas ?? [], exclude_tags: f?.excluir_etiquetas ?? [] })
+          .describe('Grupo de destinatarios. Vacío = todos los leads contactables (nunca clientes). Si se eligen lead_ids, cliente_ids o estados_clientes sin motivos, estados ni etiquetas, entran solo esos. Los "no contactar", las bajas y el spam quedan siempre afuera; un lead ganado solo entra si se lo elige por id.')
+        const aFiltro = (f: any) => ({ lead_ids: f?.lead_ids ?? [], client_ids: f?.cliente_ids ?? [], client_statuses: f?.estados_clientes ?? [], reasons: f?.motivos ?? [], statuses: f?.estados ?? [], tags: f?.etiquetas ?? [], exclude_tags: f?.excluir_etiquetas ?? [] })
 
         async function audiencia(ws: string, filtro: Record<string, unknown>, recursoId?: string | null) {
           const { data, error } = await supabase.rpc('campaign_audience', { p_workspace: ws, p_filter: { ...filtro, resource_id: recursoId ?? '' } })
@@ -694,11 +700,29 @@ Deno.serve(
           if (!data) throw new Error('No encontré esa campaña.')
           return data
         }
-        async function previa(c: any, leadId?: string) {
-          const lead = leadId ?? (await audiencia(c.workspace_id, c.filter, c.resource_id))[0]?.lead_id
-          const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, preview: true, draft: c, lead_id: lead })
+        const idDe = (p: any) => p?.client_id ?? p?.lead_id
+        // Quiénes quedaron afuera de lo que se pidió, y por qué.
+        async function afuera(ws: string, filtro: any, personas: any[]) {
+          const dentro = new Set(personas.map(idDe))
+          const [l, c] = await Promise.all([
+            filtro.lead_ids.length ? supabase.from('leads').select('id, first_name, email, unsubscribed_at').eq('workspace_id', ws).in('id', filtro.lead_ids) : { data: [] },
+            filtro.client_ids.length || filtro.client_statuses.length ? supabase.from('clients').select('id, name, status, email, unsubscribed_at').eq('workspace_id', ws) : { data: [] },
+          ])
+          const clientes = ((c.data ?? []) as any[]).filter((x) => filtro.client_ids.includes(x.id) || filtro.client_statuses.includes(x.status))
+          const encontrados = [...((l.data ?? []) as any[]), ...clientes]
+          const salida = encontrados
+            .filter((x) => !dentro.has(x.id))
+            .map((x) => ({ id: x.id, nombre: x.name ?? x.first_name, motivo: !x.email ? 'sin email cargado' : x.unsubscribed_at ? 'dado de baja' : 'no contactable, email repetido o ya recibió este recurso' }))
+          const ids = new Set(encontrados.map((x) => x.id))
+          for (const id of [...filtro.lead_ids, ...filtro.client_ids]) if (!ids.has(id)) salida.push({ id, nombre: null, motivo: 'no encontrado' })
+          return salida
+        }
+        async function previa(c: any, destinatarioId?: string) {
+          const id = destinatarioId ?? idDe((await audiencia(c.workspace_id, c.filter, c.resource_id))[0])
+          const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, preview: true, draft: c, recipient_id: id })
           return {
-            lead_id: lead,
+            destinatario_id: id,
+            tiene_texto_propio: Boolean(c.overrides?.[id]),
             asunto: r.subject,
             contenido: r.content,
             contenido_post_recurso: r.post_content || null,
@@ -886,13 +910,25 @@ Deno.serve(
               recurso_id: z.string().uuid().optional(),
               remitente_id: z.string().uuid().optional().describe('Firma a usar (ver_perfil_remitente). Por defecto, la del usuario.'),
               filtro: FILTRO,
+              personalizaciones: z
+                .array(
+                  z.object({
+                    destinatario_id: z.string().uuid().describe('Id del lead o cliente'),
+                    asunto: z.string().max(200).optional(),
+                    contenido_html: z.string().max(20000).optional(),
+                    contenido_post_recurso_html: z.string().max(20000).optional(),
+                  })
+                )
+                .max(500)
+                .optional()
+                .describe('Texto propio por destinatario; lo que no se indique usa el de la campaña. Al modificar: si se omite se conserva, y si se envía reemplaza a todas las anteriores (lista vacía las borra).'),
             }),
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
           },
           async (a) => {
             const ws = (await idDeCliente(a.cliente))!
             const filtro = aFiltro(a.filtro)
-            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro, ...(a.remitente_id ? { sender_id: a.remitente_id } : {}), ...(a.contenido_post_recurso_html !== undefined ? { post_html: a.contenido_post_recurso_html.trim() || null } : {}), ...(a.texto_boton !== undefined ? { button_label: a.texto_boton.trim() || null } : {}) }
+            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro, ...(a.remitente_id ? { sender_id: a.remitente_id } : {}), ...(a.contenido_post_recurso_html !== undefined ? { post_html: a.contenido_post_recurso_html.trim() || null } : {}), ...(a.texto_boton !== undefined ? { button_label: a.texto_boton.trim() || null } : {}), ...(a.personalizaciones !== undefined ? { overrides: Object.fromEntries(a.personalizaciones.map((p) => [p.destinatario_id, { subject: p.asunto, body_html: p.contenido_html, post_html: p.contenido_post_recurso_html }])) } : {}) }
             const q = a.campana_id
               ? supabase.from('campaigns').update(valores).eq('id', a.campana_id)
               : supabase.from('campaigns').insert({ ...valores, source: 'chatgpt' })
@@ -903,8 +939,10 @@ Deno.serve(
               campana_id: data.id,
               estado: 'borrador',
               destinatarios: personas.length,
-              ejemplos: personas.slice(0, 10).map((p) => ({ lead_id: p.lead_id, nombre: p.name, email: p.email })),
-              variables_sin_dato: (await previa(data, personas[0]?.lead_id)).contactos_sin_dato_por_variable,
+              ejemplos: personas.slice(0, 10).map((p) => ({ destinatario_id: idDe(p), tipo: p.client_id ? 'cliente' : 'lead', nombre: p.name, email: p.email })),
+              excluidos: await afuera(ws, filtro, personas),
+              personalizaciones_fuera_del_grupo: Object.keys(data.overrides ?? {}).filter((id) => !personas.some((p) => idDe(p) === id)),
+              variables_sin_dato: (await previa(data, idDe(personas[0]))).contactos_sin_dato_por_variable,
               siguiente: 'Mostrale el borrador al usuario. Ofrecé enviar_prueba. Puede ver la vista previa en CRM → Marketing → Campañas.',
             })
           }
@@ -938,23 +976,23 @@ Deno.serve(
           'previsualizar_campana',
           {
             description:
-              'Muestra cómo le llega la campaña a un destinatario real, sin enviar nada. Devuelve asunto, contenido personalizado, datos disponibles del contacto y qué variables quedarían vacías en el grupo. Sin lead_id usa el primero del grupo.',
-            inputSchema: z.object({ campana_id: z.string().uuid(), lead_id: z.string().uuid().optional() }),
+              'Muestra cómo le llega la campaña a un destinatario real, sin enviar nada. Devuelve asunto, contenido personalizado, datos disponibles del contacto y qué variables quedarían vacías en el grupo. destinatario_id es el id de un lead o cliente del grupo; sin él usa el primero.',
+            inputSchema: z.object({ campana_id: z.string().uuid(), destinatario_id: z.string().uuid().optional(), lead_id: z.string().uuid().optional() }),
             annotations: { readOnlyHint: true },
           },
-          async (a) => texto(await previa(await campana(a.campana_id), a.lead_id))
+          async (a) => texto(await previa(await campana(a.campana_id), a.destinatario_id ?? a.lead_id))
         )
 
         server.registerTool(
           'enviar_prueba',
           {
-            description: 'Envía la campaña en borrador solo al email del usuario, para revisarla. Con lead_id simula los datos de ese contacto (el contacto no recibe nada).',
-            inputSchema: z.object({ campana_id: z.string().uuid(), lead_id: z.string().uuid().optional() }),
+            description: 'Envía la campaña en borrador solo al email del usuario, para revisarla. Con destinatario_id (lead o cliente) simula sus datos y su texto propio (él no recibe nada).',
+            inputSchema: z.object({ campana_id: z.string().uuid(), destinatario_id: z.string().uuid().optional(), lead_id: z.string().uuid().optional() }),
             annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
           },
           async (a) => {
             const c = await campana(a.campana_id)
-            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, test: true, lead_id: a.lead_id })
+            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, test: true, recipient_id: a.destinatario_id ?? a.lead_id })
             return texto({ prueba_enviada_a: r.test_to })
           }
         )
