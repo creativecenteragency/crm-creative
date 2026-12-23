@@ -213,6 +213,7 @@ export type LeadCall = {
   meeting_at: string
   note_url: string | null
   summary: string | null
+  notes: string | null
   tasks: string[]
   participants: string[]
   attendee_emails: string[]

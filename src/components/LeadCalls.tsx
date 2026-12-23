@@ -49,6 +49,12 @@ export default function LeadCalls({ leadId }: { leadId: string }) {
               </ul>
             </div>
           )}
+          {call.notes && (
+            <details className="rounded-lg border border-brand-line bg-brand-cream/40 p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-brand-carbon">Notas completas</summary>
+              <div className="mt-2 whitespace-pre-wrap text-sm text-brand-carbon">{call.notes}</div>
+            </details>
+          )}
           {call.note_url && (
             <a href={call.note_url} target="_blank" rel="noreferrer" className="inline-block text-xs text-brand-orange-dark hover:underline">
               Ver nota en Granola

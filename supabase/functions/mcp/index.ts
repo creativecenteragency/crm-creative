@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.8.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.9.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -137,7 +137,7 @@ Deno.serve(
         server.registerTool(
           'ver_lead',
           {
-            description: 'Devuelve el detalle completo de un lead por su id: consulta, ficha, historial, notas y llamadas (reuniones de Granola con resumen, pendientes, participantes y link).',
+            description: 'Devuelve el detalle completo de un lead por su id: consulta, ficha, historial, notas y llamadas (reuniones de Granola con resumen, notas completas, pendientes, participantes y link).',
             inputSchema: z.object({ id: z.string().uuid() }),
             annotations: { readOnlyHint: true },
           },
@@ -160,7 +160,7 @@ Deno.serve(
               .limit(10)
             const { data: llamadas } = await supabase
               .from('lead_calls')
-              .select('title, meeting_at, summary, tasks, participants, note_url')
+              .select('title, meeting_at, summary, notes, tasks, participants, note_url')
               .eq('lead_id', id)
               .order('meeting_at', { ascending: false })
               .limit(10)
