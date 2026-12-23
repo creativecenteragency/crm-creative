@@ -468,6 +468,27 @@ Deno.serve(async (req) => {
     if (preview) return json({ to: lead.email, subject: finalSubject, content: body, content_html: mainHtml, post_content: post.text, button_label: label, missing: [...missing] })
     if (missing.size) return json({ error: 'missing_variables', detail: Object.fromEntries([...missing].map((m) => [m, 1])) }, 400)
 
+    const sender = await loadSender(admin, workspace_id, userData.user.id)
+    const compose = (link: string) => wrapBrandedEmail(
+      mainHtml +
+        emailButton(link, label, accentColor(brand?.secondary_color, brand?.primary_color)) +
+        post.html,
+      brand,
+      brandName,
+      sender
+    )
+    const textFor = (link: string) => `${body}\n\n${link}` + (post.text ? `\n\n${post.text}` : '')
+
+    // Prueba: mismo email, solo al usuario. No se registra nada y el botón va directo al archivo.
+    if (test) {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from, ...replyTo, to: userData.user.email, subject: `[PRUEBA] ${finalSubject}`, html: compose(resource.url), text: textFor(resource.url) }),
+      })
+      return res.ok ? json({ ok: true, test_to: userData.user.email }) : json({ error: await res.text() }, 502)
+    }
+
     const { data: send, error: sendError } = await admin
       .from('resource_sends')
       .insert({ workspace_id, resource_id, lead_id })
@@ -475,19 +496,12 @@ Deno.serve(async (req) => {
       .single()
     if (sendError) return json({ error: sendError.message }, 500)
     const link = `${APP_URL}/r/${send.token}`
-    const html = wrapBrandedEmail(
-      mainHtml +
-        emailButton(link, label, accentColor(brand?.secondary_color, brand?.primary_color)) +
-        post.html,
-      brand,
-      brandName,
-      await loadSender(admin, workspace_id, userData.user.id)
-    )
+    const html = compose(link)
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, ...replyTo, to: lead.email, subject: finalSubject, html, text: `${body}\n\n${link}` + (post.text ? `\n\n${post.text}` : '') }),
+      body: JSON.stringify({ from, ...replyTo, to: lead.email, subject: finalSubject, html, text: textFor(link) }),
     })
     if (!res.ok) {
       const detail = await res.text()

@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.19.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.20.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -622,7 +622,7 @@ Deno.serve(
           'enviar_recurso',
           {
             description:
-              'Envía por email un recurso de la biblioteca a un lead. SIEMPRE llamar primero con confirmado=false, mostrarle al usuario destinatario, asunto y texto, y solo si lo aprueba volver a llamar con confirmado=true. Las respuestas llegan a la casilla de la agencia. El envío queda en el historial del lead.',
+              'Envía por email un recurso de la biblioteca a un lead. SIEMPRE llamar primero con confirmado=false, mostrarle al usuario destinatario, asunto y texto, y solo si lo aprueba volver a llamar con confirmado=true. Con modo_prueba=true y confirmado=true el email va solo a la casilla del usuario (nunca al lead), con los datos del lead y sin registrar nada. Las respuestas llegan a la casilla de la agencia. El envío queda en el historial del lead.',
             inputSchema: z.object({
               lead_id: z.string().uuid(),
               recurso_id: z.string().uuid(),
@@ -636,6 +636,7 @@ Deno.serve(
               texto_boton: z.string().max(60).optional().describe('Texto del botón del recurso. Por defecto "Ver <título>".'),
               contenido_post_recurso_html: z.string().max(20000).optional().describe('Opcional. HTML simple que va después del botón del recurso y antes de la firma. Admite las mismas variables.'),
               confirmado: z.boolean().default(false),
+              modo_prueba: z.boolean().default(false).describe('true = enviar la prueba solo al usuario autenticado, no al lead.'),
             }),
             annotations: { destructiveHint: true, openWorldHint: true },
           },
@@ -655,15 +656,18 @@ Deno.serve(
                 aviso,
                 vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, contenido_html: vista.content_html, recurso: r.title, texto_boton: vista.button_label, contenido_post_recurso: vista.post_content || null },
                 variables_sin_dato: vista.missing,
-                siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.',
+                siguiente: a.modo_prueba ? 'Volvé a llamar con modo_prueba=true y confirmado=true para recibir la prueba.' : 'Pedí aprobación y volvé a llamar con confirmado=true.',
               })
             }
-            const { error } = await supabase.functions.invoke('send-lead-email', {
-              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, content_html: a.contenido_html, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton },
+            const { data: enviado, error } = await supabase.functions.invoke('send-lead-email', {
+              body: { test: a.modo_prueba, workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, content_html: a.contenido_html, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton },
             })
             if (error) {
               const detalle = await (error as any).context?.text?.().catch(() => '')
               throw new Error('No se pudo enviar: ' + (detalle || error.message))
+            }
+            if (a.modo_prueba) {
+              return texto({ modo_prueba: true, enviado_a: enviado.test_to, asunto: `[PRUEBA] ${asunto}`, al_lead: 'No se le envió nada ni se registró en su historial.' })
             }
             return texto({ enviado: true, para: lead.email, asunto })
           }
