@@ -11,6 +11,7 @@ import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '.
 import { supabase } from '../lib/supabase'
 import { leadCountsForMetrics } from '../lib/leadValidity'
 import LeadNotes from './LeadNotes'
+import LeadCalls from './LeadCalls'
 import LeadAdvanced from './LeadAdvanced'
 import { stagesFor } from '../lib/stages'
 import { useKommoSyncState } from '../hooks/useKommoSync'
@@ -478,6 +479,7 @@ export default function LeadDrawer({
     ? [
         { id: 'ficha', label: 'Ficha' },
         { id: 'historial', label: 'Historial' },
+        { id: 'llamadas', label: 'Llamadas' },
         { id: 'gestion', label: 'Gestión' },
         { id: 'contacto', label: 'Contacto' },
         { id: 'notas', label: 'Notas' },
@@ -562,6 +564,7 @@ export default function LeadDrawer({
           {warnBlock}
           {activeTab === 'ficha' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="profile" />}
           {activeTab === 'historial' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="timeline" />}
+          {activeTab === 'llamadas' && <LeadCalls leadId={lead.id} />}
           {activeTab === 'gestion' && <div className="space-y-6 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{manageBlock}</div>}
           {activeTab === 'contacto' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{contactBlock}</div>}
           {activeTab === 'notas' && <div className="rounded-xl border border-brand-line bg-white p-5 shadow-sm">{notesBlock}</div>}

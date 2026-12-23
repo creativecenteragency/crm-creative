@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.7.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.8.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -137,7 +137,7 @@ Deno.serve(
         server.registerTool(
           'ver_lead',
           {
-            description: 'Devuelve el detalle completo de un lead por su id (incluye la consulta completa y datos extra).',
+            description: 'Devuelve el detalle completo de un lead por su id: consulta, ficha, historial, notas y llamadas (reuniones de Granola con resumen, pendientes, participantes y link).',
             inputSchema: z.object({ id: z.string().uuid() }),
             annotations: { readOnlyHint: true },
           },
@@ -158,7 +158,13 @@ Deno.serve(
               .eq('lead_id', id)
               .order('created_at', { ascending: false })
               .limit(10)
-            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, ficha: data.profile ?? {}, historial: historial ?? [], notas: notas ?? [] })
+            const { data: llamadas } = await supabase
+              .from('lead_calls')
+              .select('title, meeting_at, summary, tasks, participants, note_url')
+              .eq('lead_id', id)
+              .order('meeting_at', { ascending: false })
+              .limit(10)
+            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, ficha: data.profile ?? {}, historial: historial ?? [], notas: notas ?? [], llamadas: llamadas ?? [] })
           }
         )
 
