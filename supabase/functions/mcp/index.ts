@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.16.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.17.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -628,6 +628,7 @@ Deno.serve(
               recurso_id: z.string().uuid(),
               asunto: z.string().max(200).optional(),
               mensaje: z.string().max(4000).optional().describe('Texto del email; admite variables como {nombre} o {empresa|tu negocio}. El botón al recurso se agrega solo.'),
+              contenido_post_recurso_html: z.string().max(20000).optional().describe('Opcional. HTML simple que va después del botón del recurso y antes de la firma. Admite las mismas variables.'),
               confirmado: z.boolean().default(false),
             }),
             annotations: { destructiveHint: true, openWorldHint: true },
@@ -641,18 +642,18 @@ Deno.serve(
             const asunto = a.asunto || r.email_subject || r.title
             const mensaje = a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`
             if (!a.confirmado) {
-              const vista = await enviarCampana({ workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, preview: true })
+              const vista = await enviarCampana({ workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, post_html: a.contenido_post_recurso_html, preview: true })
               const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) || lead.unsubscribed_at ? 'ATENCIÓN: este lead está marcado como "no contactar" o se dio de baja.' : undefined
               return texto({
                 enviado: false,
                 aviso,
-                vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, recurso: r.title },
+                vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, recurso: r.title, contenido_post_recurso: vista.post_content || null },
                 variables_sin_dato: vista.missing,
                 siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.',
               })
             }
             const { error } = await supabase.functions.invoke('send-lead-email', {
-              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje },
+              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, post_html: a.contenido_post_recurso_html },
             })
             if (error) {
               const detalle = await (error as any).context?.text?.().catch(() => '')
@@ -690,6 +691,7 @@ Deno.serve(
             lead_id: lead,
             asunto: r.subject,
             contenido: r.content,
+            contenido_post_recurso: r.post_content || null,
             datos_del_contacto: r.data,
             variables_sin_dato_para_este_contacto: r.missing,
             destinatarios: r.group_total,
@@ -857,13 +859,18 @@ Deno.serve(
           'preparar_campana',
           {
             description:
-              'Crea (o modifica, con campana_id) el BORRADOR de una campaña de email a un grupo. No envía nada. Escribir contenido_html simple (p, ul, li, strong, a, h2), sin html/head/body ni estilos de marco: el CRM agrega encabezado con logo, colores, firma, botón al recurso y link de baja. Se pueden usar variables (ver listar_variables_campana), siempre con texto alternativo: {empresa|tu negocio}. Tono de la agencia: cercano, profesional, en español rioplatense. Después mostrar al usuario asunto, texto y cantidad de destinatarios.',
+              'Crea (o modifica, con campana_id) el BORRADOR de una campaña de email a un grupo. No envía nada. Escribir contenido_html simple (p, ul, li, strong, a, h2), sin html/head/body ni estilos de marco: el CRM agrega encabezado con logo, colores, firma, botón al recurso y link de baja. Orden del email: contenido_html, botón del recurso, contenido_post_recurso_html, firma. Lo que deba ir después del botón va solo en contenido_post_recurso_html, sin repetirlo en contenido_html. Se pueden usar variables (ver listar_variables_campana), siempre con texto alternativo: {empresa|tu negocio}. Tono de la agencia: cercano, profesional, en español rioplatense. Después mostrar al usuario asunto, texto y cantidad de destinatarios.',
             inputSchema: z.object({
               cliente: z.string(),
               campana_id: z.string().uuid().optional(),
               nombre: z.string().min(1).max(120).describe('Nombre interno'),
               asunto: z.string().min(1).max(200),
               contenido_html: z.string().min(1).max(20000),
+              contenido_post_recurso_html: z
+                .string()
+                .max(20000)
+                .optional()
+                .describe('Opcional. HTML simple que va después del botón del recurso y antes de la firma. Admite las mismas variables. Si se omite al modificar, se conserva; con texto vacío, se borra.'),
               recurso_id: z.string().uuid().optional(),
               remitente_id: z.string().uuid().optional().describe('Firma a usar (ver_perfil_remitente). Por defecto, la del usuario.'),
               filtro: FILTRO,
@@ -873,11 +880,11 @@ Deno.serve(
           async (a) => {
             const ws = (await idDeCliente(a.cliente))!
             const filtro = aFiltro(a.filtro)
-            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro, ...(a.remitente_id ? { sender_id: a.remitente_id } : {}) }
+            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro, ...(a.remitente_id ? { sender_id: a.remitente_id } : {}), ...(a.contenido_post_recurso_html !== undefined ? { post_html: a.contenido_post_recurso_html.trim() || null } : {}) }
             const q = a.campana_id
               ? supabase.from('campaigns').update(valores).eq('id', a.campana_id)
               : supabase.from('campaigns').insert({ ...valores, source: 'chatgpt' })
-            const { data, error } = await q.select('id').single()
+            const { data, error } = await q.select('*').single()
             if (error) throw new Error(error.message)
             const personas = await audiencia(ws, filtro, a.recurso_id)
             return texto({
@@ -885,7 +892,7 @@ Deno.serve(
               estado: 'borrador',
               destinatarios: personas.length,
               ejemplos: personas.slice(0, 10).map((p) => ({ lead_id: p.lead_id, nombre: p.name, email: p.email })),
-              variables_sin_dato: (await previa({ ...valores, id: data.id }, personas[0]?.lead_id)).contactos_sin_dato_por_variable,
+              variables_sin_dato: (await previa(data, personas[0]?.lead_id)).contactos_sin_dato_por_variable,
               siguiente: 'Mostrale el borrador al usuario. Ofrecé enviar_prueba. Puede ver la vista previa en CRM → Marketing → Campañas.',
             })
           }

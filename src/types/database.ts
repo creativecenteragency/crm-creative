@@ -317,6 +317,7 @@ export type Campaign = {
   status: 'borrador' | 'enviando' | 'enviada'
   source: string
   sender_id?: string | null
+  post_html?: string | null
   created_at: string
   sent_at: string | null
 }

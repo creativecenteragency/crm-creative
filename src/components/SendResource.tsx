@@ -12,19 +12,21 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
   const [resourceId, setResourceId] = useState('')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
+  const [postHtml, setPostHtml] = useState('')
 
   function pick(id: string) {
     setResourceId(id)
     const r = resources.find((x) => x.id === id)
     setSubject(r ? r.email_subject || r.title : '')
     setMessage(r ? r.email_body || `Hola {nombre}, te comparto ${r.title}.` : '')
+    setPostHtml('')
     send.reset()
   }
 
   const send = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.functions.invoke('send-lead-email', {
-        body: { workspace_id: workspaceId, lead_id: leadId, resource_id: resourceId, subject, message },
+        body: { workspace_id: workspaceId, lead_id: leadId, resource_id: resourceId, subject, message, post_html: postHtml },
       })
       if (error) throw new Error(await functionError(error))
     },
@@ -49,6 +51,7 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
         <>
           <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Asunto" className={inputCls} />
           <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={5} className={inputCls} />
+          <textarea value={postHtml} onChange={(e) => setPostHtml(e.target.value)} rows={3} placeholder="Mensaje después del botón (opcional)" className={inputCls} />
           <p className="text-xs text-slate-500">{'{nombre}'} se reemplaza por el nombre del lead. El botón para ver el recurso se agrega solo.</p>
           <button
             type="button"

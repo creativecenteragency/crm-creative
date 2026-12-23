@@ -36,6 +36,9 @@ export default function CampaignEditor({
   const [resourceId, setResourceId] = useState(campaign?.resource_id ?? '')
   const [subject, setSubject] = useState(campaign?.subject ?? '')
   const [body, setBody] = useState(campaign?.body_html ?? '')
+  const [postBody, setPostBody] = useState(campaign?.post_html ?? '')
+  const [insertInPost, setInsertInPost] = useState(false) // campo donde se insertan las variables
+  const postHtml = postBody.trim() ? ensureHtml(postBody) : null
   const [filter, setFilter] = useState<AudienceFilter>(campaign?.filter ?? initialFilter ?? {})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -45,7 +48,7 @@ export default function CampaignEditor({
   // La vista previa la arma la misma función que envía.
   const [previewId, setPreviewId] = useState('')
   const contact = people.find((p) => p.lead_id === previewId) ?? people[0]
-  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), resource_id: resourceId || null, sender_id: senderId || null, filter })
+  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), post_html: postHtml, resource_id: resourceId || null, sender_id: senderId || null, filter })
   const [settled, setSettled] = useState(draft)
   useEffect(() => {
     const t = setTimeout(() => setSettled(draft), 700)
@@ -84,6 +87,7 @@ export default function CampaignEditor({
       resource_id: resourceId || null,
       subject: subject.trim(),
       body_html: ensureHtml(body),
+      post_html: postHtml,
       filter,
       sender_id: senderId || null,
     }
@@ -149,16 +153,20 @@ export default function CampaignEditor({
             ))}
           </select>
           <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Asunto" className={inputCls} />
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={9} placeholder="Mensaje. Ej: Hola {nombre|de nuevo}, vimos que {empresa|tu negocio}…" className={inputCls} />
+          <textarea value={body} onFocus={() => setInsertInPost(false)} onChange={(e) => setBody(e.target.value)} rows={9} placeholder="Mensaje. Ej: Hola {nombre|de nuevo}, vimos que {empresa|tu negocio}…" className={inputCls} />
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-brand-gray">Insertar:</span>
             {VARIABLES.map(([name, label]) => (
-              <button key={name} type="button" onClick={() => setBody((b) => `${b}{${name}|}`)} className="rounded-full border border-brand-line bg-white px-2 py-0.5 hover:bg-brand-cream">
+              <button key={name} type="button" onClick={() => (insertInPost ? setPostBody : setBody)((b) => `${b}{${name}|}`)} className="rounded-full border border-brand-line bg-white px-2 py-0.5 hover:bg-brand-cream">
                 {label}
               </button>
             ))}
             <span className="w-full text-brand-gray">Después de la barra | va el texto a usar si falta el dato.</span>
           </div>
+          <label className="block space-y-1 text-xs font-medium text-brand-gray">
+            {resourceId ? 'Mensaje después del botón (opcional)' : 'Segundo bloque, después del mensaje (opcional)'}
+            <textarea value={postBody} onFocus={() => setInsertInPost(true)} onChange={(e) => setPostBody(e.target.value)} rows={5} placeholder="Va antes de la firma." className={inputCls} />
+          </label>
           <AudiencePicker value={filter} onChange={setFilter} tags={tags} />
           <p className="text-sm font-semibold text-brand-carbon">
             {people.length} destinatarios
