@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useCampaigns, useRecipients } from '../../hooks/useMarketing'
 import type { AudienceFilter, Campaign, CampaignRecipientStatus } from '../../types/database'
 import CampaignEditor, { sendCampaign } from './CampaignEditor'
+import IndividualSends from './IndividualSends'
 
 const STATUS = { borrador: 'Borrador', enviando: 'Envío incompleto', enviada: 'Enviada' }
 
@@ -141,6 +142,7 @@ export default function Campaigns({
           </div>
         )
       })}
+      <IndividualSends workspaceId={workspaceId} />
     </div>
   )
 }
