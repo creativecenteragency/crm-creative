@@ -106,7 +106,20 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
     extra: { Empresa: o.title },
   }))
 
-  if (due.length === 0 && noStep.length === 0 && fresh.length === 0 && oppDue.length === 0) return false
+  // Llamadas de Granola que no se pudieron vincular a un lead.
+  const { data: calls } = await admin
+    .from('lead_calls')
+    .select('title, lead_name, meeting_at')
+    .eq('workspace_id', ws.id)
+    .eq('status', 'pendiente')
+  const pending = (calls ?? []).map((c: any) => ({
+    first_name: c.lead_name ?? c.title,
+    last_name: '',
+    status: 'reunion',
+    extra: { Empresa: c.title },
+  }))
+
+  if (due.length === 0 && noStep.length === 0 && fresh.length === 0 && oppDue.length === 0 && pending.length === 0) return false
 
   const dueNote = (l: any) => {
     const d = l.next_contact_at.slice(0, 10)
@@ -121,6 +134,7 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
 
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
   const body =
+    digestSection('Llamadas sin asignar', '#a16207', pending, () => 'Asignala en Hoy') +
     digestSection('Para contactar hoy', '#b91c1c', due, dueNote) +
     digestSection('Propuestas para contactar', '#c2410c', oppDue, dueNote) +
     digestSection('Sin próximo paso', '#b45309', noStep, () => 'Definí fecha') +
@@ -145,6 +159,7 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
     for (const l of items.slice(0, 10)) lines.push('- ' + leadName(l) + ' — ' + note(l))
     lines.push('')
   }
+  addText('Llamadas sin asignar', pending, () => 'asignala en Hoy')
   addText('Para contactar hoy', due, dueNote)
   addText('Propuestas para contactar', oppDue, dueNote)
   addText('Sin próximo paso', noStep, () => 'definí fecha')

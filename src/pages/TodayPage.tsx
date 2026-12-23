@@ -10,6 +10,7 @@ import { StatusBadge } from '../components/LeadBadges'
 import LeadDrawer from '../components/LeadDrawer'
 import WhatsAppButton from '../components/WhatsAppButton'
 import OpportunitiesDue from '../components/OpportunitiesDue'
+import PendingCalls from '../components/PendingCalls'
 
 // Fecha local (YYYY-MM-DD). toISOString() usa UTC y de noche en Argentina ya es "mañana".
 function localDate(offsetDays = 0): string {
@@ -151,6 +152,8 @@ export default function TodayPage() {
         <Kpi label="Sin contactar" value={fresh.length} tone="blue" hint="Nuevos, sin fecha de contacto" />
         <Kpi label="En marcha" value={inProgress.length} tone="orange" hint="Reunión, propuesta o negociación" />
       </div>
+
+      {workspace?.crm_mode === 'advanced' && workspaceId && <PendingCalls workspaceId={workspaceId} />}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

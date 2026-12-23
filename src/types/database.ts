@@ -202,6 +202,24 @@ export type OpportunityInteraction = {
   created_at: string
 }
 
+export type LeadCall = {
+  id: string
+  workspace_id: string
+  external_id: string
+  lead_id: string | null
+  status: 'pendiente' | 'asignada' | 'descartada'
+  title: string
+  lead_name: string | null
+  meeting_at: string
+  note_url: string | null
+  summary: string | null
+  tasks: string[]
+  participants: string[]
+  attendee_emails: string[]
+  next_contact: string | null
+  created_at: string
+}
+
 export type LeadColumnConfig = { key: string; visible: boolean }
 
 export type LeadsColumnPreferences = {
@@ -359,6 +377,12 @@ export type Database = {
         Update: Partial<OpportunityInteraction>
         Relationships: []
       }
+      lead_calls: {
+        Row: LeadCall
+        Insert: Partial<LeadCall> & { workspace_id: string; external_id: string; title: string; meeting_at: string }
+        Update: Partial<LeadCall>
+        Relationships: []
+      }
       lead_notes: {
         Row: LeadNote
         Insert: Partial<LeadNote> & { lead_id: string; workspace_id: string; body: string }
@@ -392,6 +416,10 @@ export type Database = {
     }
     Views: Record<string, never>
     Functions: {
+      assign_lead_call: {
+        Args: { p_call: string; p_lead: string }
+        Returns: void
+      }
       update_workspace_field_mapping: {
         Args: { p_workspace_id: string; p_field_mapping: Record<string, string> }
         Returns: void

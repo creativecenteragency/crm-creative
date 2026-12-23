@@ -248,7 +248,7 @@ export default function LeadAdvanced({ lead, statusLabel, part }: { lead: Lead; 
               <span className={`absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white ${KINDS[it.kind].dot}`} />
               <p className="text-xs text-slate-400">
                 {new Date(it.occurred_on + 'T12:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
-                {it.source !== 'crm' && ' · Chat (IA)'}
+                {it.source !== 'crm' && (it.source === 'granola' ? ' · Granola' : ' · Chat (IA)')}
               </p>
               <p className="flex items-center gap-2 text-sm font-semibold text-brand-carbon">
                 {KINDS[it.kind].label}
