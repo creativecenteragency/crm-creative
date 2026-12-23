@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { functionError } from '../lib/functionError'
 import { RESOURCE_KINDS, useResources } from '../hooks/useResources'
 
 const inputCls = 'w-full rounded-md border border-brand-line bg-white px-2 py-1.5 text-sm'
@@ -25,7 +26,7 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
       const { error } = await supabase.functions.invoke('send-lead-email', {
         body: { workspace_id: workspaceId, lead_id: leadId, resource_id: resourceId, subject, message },
       })
-      if (error) throw error
+      if (error) throw new Error(await functionError(error))
     },
     onSuccess: () => {
       setResourceId('')
@@ -60,7 +61,7 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
         </>
       )}
       {send.isSuccess && <p className="text-xs text-green-700">Enviado.</p>}
-      {send.isError && <p className="text-xs text-red-600">No se pudo enviar. Revisá que el lead tenga un email válido.</p>}
+      {send.isError && <p className="text-xs text-red-600">{send.error.message}</p>}
     </div>
   )
 }

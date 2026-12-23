@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useAudience, useMarketingTags } from '../../hooks/useMarketing'
 import { useResources } from '../../hooks/useResources'
-import { useWorkspaceBranding } from '../../hooks/useWorkspaceBranding'
-import { useWorkspace } from '../../hooks/useAdmin'
-import { accentColor, emailButton, ensureHtml, wrapBrandedEmail } from '../../lib/emailTemplate'
+import { ensureHtml } from '../../lib/emailTemplate'
+import { VARIABLES } from '../../lib/variables'
+import { functionError } from '../../lib/functionError'
 import { useSenders } from '../../hooks/useSenders'
 import { useAuth } from '../../context/AuthContext'
 import type { AudienceFilter, Campaign } from '../../types/database'
@@ -27,8 +27,6 @@ export default function CampaignEditor({
   const queryClient = useQueryClient()
   const { data: tags = [] } = useMarketingTags(workspaceId)
   const { data: resources = [] } = useResources(workspaceId)
-  const { data: branding } = useWorkspaceBranding(workspaceId)
-  const { data: workspace } = useWorkspace(workspaceId)
   const { data: senders = [] } = useSenders(workspaceId)
   const { session } = useAuth()
   const user = session?.user
@@ -44,14 +42,27 @@ export default function CampaignEditor({
   const { data: people = [] } = useAudience(workspaceId, { ...filter, resource_id: resourceId || undefined })
   const resource = resources.find((r) => r.id === resourceId)
 
-  const button = resource ? emailButton('#', resource.title, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
-  const preview = wrapBrandedEmail(
-    ensureHtml(body).replace(/\{nombre\}/gi, 'Ana') + button,
-    branding,
-    workspace?.name ?? '',
-    senders.find((s) => s.user_id === senderId),
-    '#'
-  )
+  // La vista previa la arma la misma función que envía.
+  const [previewId, setPreviewId] = useState('')
+  const contact = people.find((p) => p.lead_id === previewId) ?? people[0]
+  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), resource_id: resourceId || null, sender_id: senderId || null, filter })
+  const [settled, setSettled] = useState(draft)
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(draft), 700)
+    return () => clearTimeout(t)
+  }, [draft])
+  const { data: preview, isError: previewFailed } = useQuery({
+    queryKey: ['campaign-preview', workspaceId, contact?.lead_id, settled],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke('send-lead-email', {
+        body: { workspace_id: workspaceId, preview: true, lead_id: contact?.lead_id, draft: JSON.parse(settled) },
+      })
+      if (error) throw error
+      return data as { subject: string; html: string; missing: string[]; group_missing: Record<string, number> }
+    },
+  })
+  const incomplete = Object.entries(preview?.group_missing ?? {})
 
   function pickResource(value: string) {
     setResourceId(value)
@@ -97,7 +108,7 @@ export default function CampaignEditor({
       if (action === 'save') return setMessage({ ok: true, text: 'Borrador guardado.' })
       if (action === 'test') {
         const { data, error } = await supabase.functions.invoke('send-lead-email', {
-          body: { workspace_id: workspaceId, campaign_id: campaignId, test: true },
+          body: { workspace_id: workspaceId, campaign_id: campaignId, test: true, lead_id: contact?.lead_id },
         })
         if (error) throw error
         return setMessage({ ok: true, text: `Prueba enviada a ${data.test_to}.` })
@@ -106,8 +117,8 @@ export default function CampaignEditor({
       await sendCampaign(workspaceId, campaignId, (text) => setMessage({ ok: true, text }))
       queryClient.invalidateQueries()
       onClose()
-    } catch {
-      setMessage({ ok: false, text: 'No se pudo enviar. Revisá la campaña y volvé a intentar.' })
+    } catch (e) {
+      setMessage({ ok: false, text: await functionError(e) })
     } finally {
       setBusy(false)
     }
@@ -138,7 +149,16 @@ export default function CampaignEditor({
             ))}
           </select>
           <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Asunto" className={inputCls} />
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={9} placeholder="Mensaje. {nombre} se reemplaza por el nombre." className={inputCls} />
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={9} placeholder="Mensaje. Ej: Hola {nombre|de nuevo}, vimos que {empresa|tu negocio}…" className={inputCls} />
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-brand-gray">Insertar:</span>
+            {VARIABLES.map(([name, label]) => (
+              <button key={name} type="button" onClick={() => setBody((b) => `${b}{${name}|}`)} className="rounded-full border border-brand-line bg-white px-2 py-0.5 hover:bg-brand-cream">
+                {label}
+              </button>
+            ))}
+            <span className="w-full text-brand-gray">Después de la barra | va el texto a usar si falta el dato.</span>
+          </div>
           <AudiencePicker value={filter} onChange={setFilter} tags={tags} />
           <p className="text-sm font-semibold text-brand-carbon">
             {people.length} destinatarios
@@ -159,9 +179,29 @@ export default function CampaignEditor({
               Enviar a {people.length}
             </button>
           </div>
+          {incomplete.length > 0 && (
+            <p className="text-sm text-amber-700">
+              Sin dato y sin texto alternativo: {incomplete.map(([n, count]) => `{${n}} en ${count} contactos`).join(', ')}. Así no se puede enviar.
+            </p>
+          )}
           {message && <p className={`text-sm ${message.ok ? 'text-green-700' : 'text-red-600'}`}>{message.text}</p>}
         </div>
-        <iframe title="Vista previa" sandbox="" srcDoc={preview} className="h-[640px] w-full rounded-xl border border-brand-line bg-white" />
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-xs text-brand-gray">
+            Ver como
+            <select value={contact?.lead_id ?? ''} onChange={(e) => setPreviewId(e.target.value)} className={inputCls}>
+              {people.map((p) => (
+                <option key={p.lead_id} value={p.lead_id}>
+                  {p.name || p.email}
+                </option>
+              ))}
+            </select>
+          </label>
+          {preview && <p className="text-sm"><span className="text-brand-gray">Asunto:</span> {preview.subject}</p>}
+          {previewFailed && <p className="text-sm text-red-600">No se pudo armar la vista previa.</p>}
+          <iframe title="Vista previa" sandbox="" srcDoc={preview?.html ?? ''} className="h-[640px] w-full rounded-xl border border-brand-line bg-white" />
+          <p className="text-xs text-brand-gray">La prueba a tu email usa los datos de este contacto.</p>
+        </div>
       </div>
     </div>
   )

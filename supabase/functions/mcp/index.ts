@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.14.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.15.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -627,7 +627,7 @@ Deno.serve(
               lead_id: z.string().uuid(),
               recurso_id: z.string().uuid(),
               asunto: z.string().max(200).optional(),
-              mensaje: z.string().max(4000).optional().describe('Texto del email; {nombre} se reemplaza por el nombre del lead. El botón al recurso se agrega solo.'),
+              mensaje: z.string().max(4000).optional().describe('Texto del email; admite variables como {nombre} o {empresa|tu negocio}. El botón al recurso se agrega solo.'),
               confirmado: z.boolean().default(false),
             }),
             annotations: { destructiveHint: true, openWorldHint: true },
@@ -638,12 +638,18 @@ Deno.serve(
             if (!lead.email) throw new Error('El lead no tiene email.')
             const { data: r } = await supabase.from('resources').select('*').eq('id', a.recurso_id).eq('workspace_id', lead.workspace_id).maybeSingle()
             if (!r) throw new Error('No encontré ese recurso.')
-            const fill = (t: string) => t.replace(/\{nombre\}/gi, (lead.first_name ?? '').trim())
-            const asunto = fill(a.asunto || r.email_subject || r.title)
-            const mensaje = fill(a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`)
+            const asunto = a.asunto || r.email_subject || r.title
+            const mensaje = a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`
             if (!a.confirmado) {
+              const vista = await enviarCampana({ workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, preview: true })
               const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) || lead.unsubscribed_at ? 'ATENCIÓN: este lead está marcado como "no contactar" o se dio de baja.' : undefined
-              return texto({ enviado: false, aviso, vista_previa: { para: lead.email, asunto, mensaje, recurso: r.title }, siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.' })
+              return texto({
+                enviado: false,
+                aviso,
+                vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, recurso: r.title },
+                variables_sin_dato: vista.missing,
+                siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.',
+              })
             }
             const { error } = await supabase.functions.invoke('send-lead-email', {
               body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje },
@@ -676,6 +682,19 @@ Deno.serve(
           if (error) throw new Error(error.message)
           if (!data) throw new Error('No encontré esa campaña.')
           return data
+        }
+        async function previa(c: any, leadId?: string) {
+          const lead = leadId ?? (await audiencia(c.workspace_id, c.filter, c.resource_id))[0]?.lead_id
+          const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, preview: true, draft: c, lead_id: lead })
+          return {
+            lead_id: lead,
+            asunto: r.subject,
+            contenido: r.content,
+            datos_del_contacto: r.data,
+            variables_sin_dato_para_este_contacto: r.missing,
+            destinatarios: r.group_total,
+            contactos_sin_dato_por_variable: r.group_missing,
+          }
         }
         async function enviarCampana(body: Record<string, unknown>) {
           const { data, error } = await supabase.functions.invoke('send-lead-email', { body })
@@ -838,7 +857,7 @@ Deno.serve(
           'preparar_campana',
           {
             description:
-              'Crea (o modifica, con campana_id) el BORRADOR de una campaña de email a un grupo. No envía nada. Escribir contenido_html simple (p, ul, li, strong, a, h2), sin html/head/body ni estilos de marco: el CRM agrega encabezado con logo, colores, firma, botón al recurso y link de baja. {nombre} se reemplaza por el nombre. Tono de la agencia: cercano, profesional, en español rioplatense. Después mostrar al usuario asunto, texto y cantidad de destinatarios.',
+              'Crea (o modifica, con campana_id) el BORRADOR de una campaña de email a un grupo. No envía nada. Escribir contenido_html simple (p, ul, li, strong, a, h2), sin html/head/body ni estilos de marco: el CRM agrega encabezado con logo, colores, firma, botón al recurso y link de baja. Se pueden usar variables (ver listar_variables_campana), siempre con texto alternativo: {empresa|tu negocio}. Tono de la agencia: cercano, profesional, en español rioplatense. Después mostrar al usuario asunto, texto y cantidad de destinatarios.',
             inputSchema: z.object({
               cliente: z.string(),
               campana_id: z.string().uuid().optional(),
@@ -865,22 +884,57 @@ Deno.serve(
               campana_id: data.id,
               estado: 'borrador',
               destinatarios: personas.length,
-              ejemplos: personas.slice(0, 10).map((p) => ({ nombre: p.name, email: p.email })),
+              ejemplos: personas.slice(0, 10).map((p) => ({ lead_id: p.lead_id, nombre: p.name, email: p.email })),
+              variables_sin_dato: (await previa({ ...valores, id: data.id }, personas[0]?.lead_id)).contactos_sin_dato_por_variable,
               siguiente: 'Mostrale el borrador al usuario. Ofrecé enviar_prueba. Puede ver la vista previa en CRM → Marketing → Campañas.',
             })
           }
         )
 
         server.registerTool(
+          'listar_variables_campana',
+          {
+            description: 'Variables de personalización para asunto y mensaje de campañas y envíos de recursos.',
+            inputSchema: z.object({}),
+            annotations: { readOnlyHint: true },
+          },
+          async () =>
+            texto({
+              sintaxis: '{variable} o {variable|texto si falta el dato}. Sin alternativa, si a algún destinatario le falta el dato la campaña no se envía.',
+              variables: {
+                nombre: 'Nombre del contacto',
+                empresa: 'Empresa',
+                tienda: 'Nombre de la tienda, si consta',
+                website: 'URL de la tienda',
+                plataforma: 'Plataforma ecommerce',
+                origen: 'Procedencia del contacto',
+                fecha_ingreso: 'Fecha de la consulta',
+                consulta: 'Consulta original, textual (revisar en la vista previa antes de usarla)',
+              },
+            })
+        )
+
+        server.registerTool(
+          'previsualizar_campana',
+          {
+            description:
+              'Muestra cómo le llega la campaña a un destinatario real, sin enviar nada. Devuelve asunto, contenido personalizado, datos disponibles del contacto y qué variables quedarían vacías en el grupo. Sin lead_id usa el primero del grupo.',
+            inputSchema: z.object({ campana_id: z.string().uuid(), lead_id: z.string().uuid().optional() }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => texto(await previa(await campana(a.campana_id), a.lead_id))
+        )
+
+        server.registerTool(
           'enviar_prueba',
           {
-            description: 'Envía la campaña en borrador solo al email del usuario, para revisarla.',
-            inputSchema: z.object({ campana_id: z.string().uuid() }),
+            description: 'Envía la campaña en borrador solo al email del usuario, para revisarla. Con lead_id simula los datos de ese contacto (el contacto no recibe nada).',
+            inputSchema: z.object({ campana_id: z.string().uuid(), lead_id: z.string().uuid().optional() }),
             annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
           },
           async (a) => {
             const c = await campana(a.campana_id)
-            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, test: true })
+            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, test: true, lead_id: a.lead_id })
             return texto({ prueba_enviada_a: r.test_to })
           }
         )
