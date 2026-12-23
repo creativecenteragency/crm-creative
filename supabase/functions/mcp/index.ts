@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.6.2' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.7.0' })
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -539,6 +539,7 @@ Deno.serve(
             proximo_paso: o.next_step,
             motivo_perdida: o.lost_reason,
             notas: o.notes,
+            proximo_contacto: o.next_contact_at,
           }
         }
 
@@ -653,7 +654,20 @@ Deno.serve(
               const l = (lds ?? []).find((x: any) => x.id === o.lead_id)
               return l ? [l.first_name, l.last_name].filter(Boolean).join(' ') + ' (lead)' : null
             }
-            return texto((data ?? []).map((o: any) => resumirOpp(o, quien(o))))
+            const { data: hist } = await supabase
+              .from('opportunity_interactions')
+              .select('opportunity_id, occurred_on, channel, summary')
+              .in('opportunity_id', (data ?? []).map((o: any) => o.id))
+              .order('occurred_on', { ascending: false })
+            return texto(
+              (data ?? []).map((o: any) => ({
+                ...resumirOpp(o, quien(o)),
+                historial: (hist ?? [])
+                  .filter((h: any) => h.opportunity_id === o.id)
+                  .slice(0, 5)
+                  .map((h: any) => ({ fecha: h.occurred_on, canal: h.channel, resumen: recortar(h.summary) })),
+              }))
+            )
           }
         )
 
@@ -676,6 +690,7 @@ Deno.serve(
               cierre_estimado: FECHA.optional(),
               link_propuesta: z.string().max(400).optional(),
               proximo_paso: z.string().max(500).optional(),
+              proximo_contacto: FECHA.optional().describe('Cuándo volver a escribirle'),
               motivo_perdida: z.string().max(500).optional(),
               notas: z.string().max(4000).optional(),
             }),
@@ -698,6 +713,7 @@ Deno.serve(
             if (a.cierre_estimado !== undefined) o.expected_close = a.cierre_estimado
             if (a.link_propuesta !== undefined) o.proposal_url = a.link_propuesta
             if (a.proximo_paso !== undefined) o.next_step = a.proximo_paso
+            if (a.proximo_contacto !== undefined) o.next_contact_at = a.proximo_contacto
             if (a.motivo_perdida !== undefined) o.lost_reason = a.motivo_perdida
             if (a.notas !== undefined) o.notes = a.notas
             if (a.id) {
@@ -712,6 +728,42 @@ Deno.serve(
             const { data, error } = await supabase.from('opportunities').insert({ ...o, workspace_id: ws }).select('id').single()
             if (error) throw new Error(error.message)
             return texto({ id: data.id, creada: a.titulo })
+          }
+        )
+
+        server.registerTool(
+          'registrar_seguimiento_oportunidad',
+          {
+            description:
+              'Anota una interacción (mensaje, llamada, reunión) en el historial de una oportunidad y opcionalmente agenda el próximo contacto. Usá el id que devuelve listar_oportunidades.',
+            inputSchema: z.object({
+              id: z.string().uuid().describe('Id de la oportunidad'),
+              resumen: z.string().min(1).max(2000),
+              canal: z.enum(['whatsapp', 'email', 'llamada', 'reunion', 'instagram', 'linkedin', 'otro']).optional(),
+              fecha: FECHA.optional().describe('Cuándo ocurrió; por defecto hoy'),
+              proximo_contacto: FECHA.optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const { data: opp, error: e1 } = await supabase.from('opportunities').select('id, workspace_id').eq('id', a.id).maybeSingle()
+            if (e1) throw new Error(e1.message)
+            if (!opp) throw new Error('No encontré esa oportunidad (o no tenés acceso).')
+            const fila: Record<string, unknown> = {
+              opportunity_id: opp.id,
+              workspace_id: opp.workspace_id,
+              summary: a.resumen,
+              channel: a.canal ?? null,
+              source: 'chatgpt',
+            }
+            if (a.fecha) fila.occurred_on = a.fecha
+            const { error } = await supabase.from('opportunity_interactions').insert(fila)
+            if (error) throw new Error(error.message)
+            if (a.proximo_contacto) {
+              const { error: e2 } = await supabase.from('opportunities').update({ next_contact_at: a.proximo_contacto }).eq('id', opp.id)
+              if (e2) throw new Error(e2.message)
+            }
+            return texto({ id: opp.id, registrado: true, proximo_contacto: a.proximo_contacto ?? null })
           }
         )
 

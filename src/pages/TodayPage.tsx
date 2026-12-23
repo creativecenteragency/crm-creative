@@ -9,6 +9,7 @@ import type { Lead } from '../types/database'
 import { StatusBadge } from '../components/LeadBadges'
 import LeadDrawer from '../components/LeadDrawer'
 import WhatsAppButton from '../components/WhatsAppButton'
+import OpportunitiesDue from '../components/OpportunitiesDue'
 
 // Fecha local (YYYY-MM-DD). toISOString() usa UTC y de noche en Argentina ya es "mañana".
 function localDate(offsetDays = 0): string {
@@ -152,7 +153,7 @@ export default function TodayPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="space-y-6 lg:col-span-2">
           <Panel
             title="Para contactar hoy"
             action={
@@ -228,6 +229,7 @@ export default function TodayPage() {
             )}
             {due.length > 12 && <p className="border-t border-brand-line px-4 py-2 text-xs text-slate-400">Y {due.length - 12} más en Seguimientos.</p>}
           </Panel>
+          {workspace?.crm_mode === 'advanced' && workspaceId && <OpportunitiesDue workspaceId={workspaceId} />}
         </div>
 
         <div className="space-y-6">

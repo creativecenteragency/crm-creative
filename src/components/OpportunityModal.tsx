@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { Client, Currency, Lead, Opportunity, OpportunityStage } from '../types/database'
 import { useDeleteOpportunity, useSaveOpportunity } from '../hooks/useClients'
+import { oppContact } from '../lib/opportunities'
+import OpportunityFollowUp from './OpportunityFollowUp'
 
 export const OPP_STAGES: { key: OpportunityStage; label: string; color: string }[] = [
   { key: 'detectada', label: 'Detectada', color: 'border-t-slate-400' },
@@ -53,6 +55,8 @@ export default function OpportunityModal({
   const [lostReason, setLostReason] = useState(opp?.lost_reason ?? '')
   const [notes, setNotes] = useState(opp?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [nextContact, setNextContact] = useState(opp?.next_contact_at ?? '')
+  const [tab, setTab] = useState<'seguimiento' | 'datos'>(opp ? 'seguimiento' : 'datos')
 
   const openLeads = leads.filter((l) => !l.is_spam && l.status !== 'perdido')
 
@@ -77,6 +81,7 @@ export default function OpportunityModal({
         next_step: nextStep.trim() || null,
         lost_reason: stage === 'perdida' ? lostReason.trim() || null : null,
         notes: notes.trim() || null,
+        next_contact_at: nextContact || null,
       })
       onClose()
     } catch (e) {
@@ -102,7 +107,38 @@ export default function OpportunityModal({
             ✕
           </button>
         </div>
+        {opp && (
+          <div className="flex gap-1 border-b border-brand-line px-6 pt-2">
+            {(['seguimiento', 'datos'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? 'border-brand-orange text-brand-carbon' : 'border-transparent text-brand-gray'}`}
+              >
+                {t === 'seguimiento' ? 'Seguimiento' : 'Datos'}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="space-y-3 overflow-y-auto px-6 py-4">
+          {opp && tab === 'seguimiento' && (
+            <OpportunityFollowUp
+              workspaceId={workspaceId}
+              opportunityId={opp.id}
+              title={opp.title}
+              contact={oppContact(opp, clients, leads)}
+              nextContact={nextContact}
+              onNextContact={setNextContact}
+            />
+          )}
+          <div className={tab === 'datos' ? 'space-y-3' : 'hidden'}>
+          {!opp && (
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-500">Próximo contacto</label>
+              <input type="date" value={nextContact} onChange={(e) => setNextContact(e.target.value)} className={inputCls} />
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-500">Para</label>
             <select value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls}>
@@ -197,6 +233,7 @@ export default function OpportunityModal({
             <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={inputCls} />
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
+          </div>
         </div>
         <div className="flex items-center gap-3 border-t border-brand-line px-6 py-4">
           <button

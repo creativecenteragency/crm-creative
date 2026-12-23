@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import type { Client, Opportunity } from '../types/database'
+import type { Client, Opportunity, OpportunityInteraction } from '../types/database'
 
 export function useClients(workspaceId: string | undefined) {
   return useQuery({
@@ -98,4 +98,37 @@ export function useDeleteOpportunity(workspaceId: string) {
 export function formatMoney(amount: number | null | undefined, currency: string): string {
   if (amount == null) return '—'
   return (currency === 'USD' ? 'US$ ' : '$ ') + Math.round(amount).toLocaleString('es-AR')
+}
+
+export function useOpportunityInteractions(opportunityId: string | undefined) {
+  return useQuery({
+    queryKey: ['opportunity-interactions', opportunityId],
+    enabled: !!opportunityId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('opportunity_interactions')
+        .select('*')
+        .eq('opportunity_id', opportunityId!)
+        .order('occurred_on', { ascending: false })
+        .order('created_at', { ascending: false })
+      if (error) throw error
+      return data as OpportunityInteraction[]
+    },
+  })
+}
+
+export function useAddOpportunityInteraction(workspaceId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (i: {
+      opportunity_id: string
+      summary: string
+      channel: OpportunityInteraction['channel']
+      occurred_on: string
+    }) => {
+      const { error } = await supabase.from('opportunity_interactions').insert({ ...i, workspace_id: workspaceId })
+      if (error) throw error
+    },
+    onSuccess: (_d, i) => qc.invalidateQueries({ queryKey: ['opportunity-interactions', i.opportunity_id] }),
+  })
 }

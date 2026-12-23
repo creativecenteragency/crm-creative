@@ -1,3 +1,5 @@
+import { useOpportunities } from '../hooks/useClients'
+import { dueOpportunities } from '../lib/opportunities'
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -141,6 +143,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const currentWorkspace = workspaces.find((w) => w.id === workspaceId)
   const { data: leads } = useLeads(currentWorkspace?.id)
   const dueCount = dueFollowUpsCount(leads)
+  const { data: opps } = useOpportunities(currentWorkspace?.crm_mode === 'advanced' ? currentWorkspace.id : undefined)
+  const dueOppCount = dueOpportunities(opps ?? []).length
   const { role: myRole } = useMyWorkspaceRole(currentWorkspace?.id)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
@@ -212,7 +216,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <NavItem to={`${base}/clientes`} icon={<IconBriefcase />}>
                   Clientes
                 </NavItem>
-                <NavItem to={`${base}/oportunidades`} icon={<IconTarget />}>
+                <NavItem to={`${base}/oportunidades`} icon={<IconTarget />} badge={dueOppCount}>
                   Oportunidades
                 </NavItem>
               </NavGroup>

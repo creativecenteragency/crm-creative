@@ -6,6 +6,9 @@ import { useMyWorkspaceRole } from '../hooks/useAdmin'
 import { useAuth } from '../context/AuthContext'
 import type { Opportunity } from '../types/database'
 import OpportunityModal, { OPP_STAGES } from '../components/OpportunityModal'
+import WhatsAppButton from '../components/WhatsAppButton'
+import { dueOpportunities, isOpenOpp, oppContact } from '../lib/opportunities'
+import { localDate } from '../lib/dates'
 
 function fmtDate(iso: string | null): string {
   if (!iso) return ''
@@ -23,13 +26,9 @@ export default function OpportunitiesPage() {
   const [modal, setModal] = useState<{ opp?: Opportunity } | null>(null)
   const canDelete = !!profile?.is_master || role === 'admin'
 
-  const nameOf = (o: Opportunity): { name: string; isClient: boolean } => {
-    if (o.client_id) return { name: clients.find((c) => c.id === o.client_id)?.name ?? 'Cliente', isClient: true }
-    const l = leads.find((x) => x.id === o.lead_id)
-    return { name: l ? `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim() || 'Lead' : 'Lead', isClient: false }
-  }
-
-  const open = opps.filter((o) => !['ganada', 'perdida'].includes(o.stage))
+  const open = opps.filter(isOpenOpp)
+  const due = dueOpportunities(opps)
+  const today = localDate()
   const totals = useMemo(() => {
     const t = { ARS: 0, USD: 0 }
     for (const o of open) if (o.amount) t[o.currency] += Number(o.amount)
@@ -57,7 +56,11 @@ export default function OpportunitiesPage() {
         </button>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border border-brand-line bg-white px-4 py-3">
+          <p className="text-xs text-brand-gray">Para contactar</p>
+          <p className={`mt-1 font-display text-xl font-semibold ${due.length ? 'text-red-600' : 'text-brand-carbon'}`}>{due.length}</p>
+        </div>
         <div className="rounded-xl border border-brand-line bg-white px-4 py-3">
           <p className="text-xs text-brand-gray">Abiertas</p>
           <p className="mt-1 font-display text-xl font-semibold text-brand-carbon">{open.length}</p>
@@ -66,7 +69,7 @@ export default function OpportunitiesPage() {
           <p className="text-xs text-brand-gray">En juego</p>
           <p className="mt-1 font-display text-xl font-semibold text-brand-orange-dark">{fmtTotals(totals)}</p>
         </div>
-        <div className="col-span-2 rounded-xl border border-brand-line bg-white px-4 py-3 lg:col-span-1">
+        <div className="rounded-xl border border-brand-line bg-white px-4 py-3">
           <p className="text-xs text-brand-gray">Ganadas este mes</p>
           <p className="mt-1 font-display text-xl font-semibold text-green-700">
             {wonThisMonth.length} · {fmtTotals(wonTotals)}
@@ -92,7 +95,7 @@ export default function OpportunitiesPage() {
               </div>
               <div className="flex-1 space-y-2 overflow-y-auto p-2">
                 {col.map((o) => {
-                  const who = nameOf(o)
+                  const who = oppContact(o, clients, leads)
                   return (
                     <div
                       key={o.id}
@@ -110,6 +113,26 @@ export default function OpportunitiesPage() {
                       </p>
                       {o.expected_close && <p className="mt-1 text-xs text-brand-gray">Cierre: {fmtDate(o.expected_close)}</p>}
                       {o.next_step && <p className="mt-1 text-xs text-slate-500">→ {o.next_step}</p>}
+                      {isOpenOpp(o) && (
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          {o.next_contact_at ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                o.next_contact_at < today
+                                  ? 'bg-red-100 text-red-700'
+                                  : o.next_contact_at === today
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {o.next_contact_at === today ? 'Contactar hoy' : `${o.next_contact_at < today ? 'Atrasado' : 'Contactar'} ${fmtDate(o.next_contact_at)}`}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Sin seguimiento</span>
+                          )}
+                          <WhatsAppButton phone={who.phone} />
+                        </div>
+                      )}
                     </div>
                   )
                 })}

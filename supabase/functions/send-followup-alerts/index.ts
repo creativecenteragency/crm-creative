@@ -33,6 +33,7 @@ const STAGE_LABEL: Record<string, string> = {
   cotizado: 'Cotizado',
   propuesta: 'Propuesta enviada',
   negociacion: 'Negociación',
+  detectada: 'Detectada',
 }
 const STAGES_NEED_NEXT_STEP = ['contactado', 'reunion', 'cotizado', 'propuesta', 'negociacion']
 
@@ -89,7 +90,23 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
     .filter((l: any) => !l.next_contact_at && l.status === 'nuevo' && new Date(l.created_at).getTime() >= since)
     .sort((a: any, b: any) => (a.created_at < b.created_at ? 1 : -1))
 
-  if (due.length === 0 && noStep.length === 0 && fresh.length === 0) return false
+  // Propuestas abiertas (oportunidades) a las que hay que escribirles.
+  const { data: opps } = await admin
+    .from('opportunities')
+    .select('title, stage, next_contact_at, client:clients(name), lead:leads(first_name, last_name)')
+    .eq('workspace_id', ws.id)
+    .not('stage', 'in', '(ganada,perdida)')
+    .lte('next_contact_at', today)
+    .order('next_contact_at')
+  const oppDue = (opps ?? []).map((o: any) => ({
+    first_name: o.client?.name ?? leadName(o.lead ?? {}),
+    last_name: '',
+    status: o.stage,
+    next_contact_at: o.next_contact_at,
+    extra: { Empresa: o.title },
+  }))
+
+  if (due.length === 0 && noStep.length === 0 && fresh.length === 0 && oppDue.length === 0) return false
 
   const dueNote = (l: any) => {
     const d = l.next_contact_at.slice(0, 10)
@@ -105,6 +122,7 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
   const body =
     digestSection('Para contactar hoy', '#b91c1c', due, dueNote) +
+    digestSection('Propuestas para contactar', '#c2410c', oppDue, dueNote) +
     digestSection('Sin próximo paso', '#b45309', noStep, () => 'Definí fecha') +
     digestSection('Nuevos sin contactar', '#0369a1', fresh, freshNote)
 
@@ -128,11 +146,13 @@ async function sendAgencyDigest(admin: any, ws: any, recipients: string[], today
     lines.push('')
   }
   addText('Para contactar hoy', due, dueNote)
+  addText('Propuestas para contactar', oppDue, dueNote)
   addText('Sin próximo paso', noStep, () => 'definí fecha')
   addText('Nuevos sin contactar', fresh, freshNote)
   const text = 'Tu resumen del CRM — ' + ws.name + '\n\n' + lines.join('\n') + '\nAbrir el CRM: ' + link
 
-  const subject = due.length > 0 ? due.length + ' para contactar hoy · ' + ws.name : 'Resumen del CRM · ' + ws.name
+  const total = due.length + oppDue.length
+  const subject = total > 0 ? total + ' para contactar hoy · ' + ws.name : 'Resumen del CRM · ' + ws.name
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + RESEND_API_KEY, 'Content-Type': 'application/json' },

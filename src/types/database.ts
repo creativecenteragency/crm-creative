@@ -184,9 +184,22 @@ export type Opportunity = {
   next_step: string | null
   lost_reason: string | null
   notes: string | null
+  next_contact_at: string | null
   closed_at: string | null
   created_at: string
   updated_at: string
+}
+
+export type OpportunityInteraction = {
+  id: string
+  opportunity_id: string
+  workspace_id: string
+  user_id: string | null
+  occurred_on: string
+  channel: LeadInteraction['channel']
+  summary: string
+  source: string
+  created_at: string
 }
 
 export type LeadColumnConfig = { key: string; visible: boolean }
@@ -338,6 +351,12 @@ export type Database = {
         Row: Opportunity
         Insert: Partial<Opportunity> & { workspace_id: string; title: string }
         Update: Partial<Opportunity>
+        Relationships: []
+      }
+      opportunity_interactions: {
+        Row: OpportunityInteraction
+        Insert: Partial<OpportunityInteraction> & { opportunity_id: string; workspace_id: string; summary: string }
+        Update: Partial<OpportunityInteraction>
         Relationships: []
       }
       lead_notes: {
