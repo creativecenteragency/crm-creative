@@ -175,5 +175,5 @@ export function wrapBrandedEmail(
 }
 
 export function emailButton(url: string, label: string, color: string): string {
-  return `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${esc(label)}</a></p>`
+  return `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">${esc(label)}</a></p>`
 }

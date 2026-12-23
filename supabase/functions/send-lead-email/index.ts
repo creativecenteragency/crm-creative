@@ -155,7 +155,7 @@ function wrapBrandedEmail(
 }
 
 function emailButton(url: string, label: string, color: string): string {
-  return `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${esc(label)}</a></p>`
+  return `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">${esc(label)}</a></p>`
 }
 
 // Las imágenes guardadas dentro de la base (data:) no se ven en Gmail: se pasan a un archivo con link público.
@@ -239,6 +239,12 @@ function postBlock(source: unknown, vars: Record<string, string>, missing: Set<s
   return { html: `<div style="margin-top:32px">${filled}</div>`, text: stripHtml(filled) }
 }
 
+// Texto del botón: el que se haya escrito o, si no, "Ver <título del recurso>".
+function buttonText(source: unknown, title: string, vars: Record<string, string>, missing: Set<string>): string {
+  const raw = String(source ?? '').trim()
+  return raw ? personalize(raw, vars, missing, false) : `Ver ${title}`
+}
+
 // Cuántos contactos del grupo quedarían con una frase incompleta, por variable.
 // deno-lint-ignore no-explicit-any
 async function groupMissing(admin: any, workspaceId: string, filter: unknown, resourceId: string | null, texts: string[]) {
@@ -276,13 +282,14 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     const content = personalize(c.body_html, vars, missing, true)
     const subjectLine = personalize(c.subject, vars, missing, false)
     const post = postBlock(c.post_html, vars, missing)
-    const button = link && resource ? emailButton(link, resource.title, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
+    const label = resource ? buttonText(c.button_label, resource.title, vars, missing) : ''
+    const button = link && resource ? emailButton(link, label, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
     const mail = {
       subject: subjectLine,
       html: wrapBrandedEmail(content + button + post.html, branding, o.workspaceName, sender, unsubscribeLink),
       text: stripHtml(content) + (link ? `\n\n${link}` : '') + (post.text ? `\n\n${post.text}` : '') + `\n\nDarme de baja: ${unsubscribeLink}`,
     }
-    return { mail, missing: [...missing], content: stripHtml(content), postContent: post.text }
+    return { mail, missing: [...missing], content: stripHtml(content), postContent: post.text, buttonLabel: label }
   }
 
   async function contactVars() {
@@ -304,9 +311,9 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
 
   if (o.preview) {
     const vars = await contactVars()
-    const { mail, missing, content, postContent } = compose(vars ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`)
-    const group = c.filter ? await groupMissing(admin, o.workspace_id, c.filter, c.resource_id ?? null, [c.subject, c.body_html, c.post_html ?? '']) : null
-    return json({ subject: mail.subject, html: mail.html, content, post_content: postContent, missing, data: vars, group_total: group?.total, group_missing: group?.counts ?? {} })
+    const { mail, missing, content, postContent, buttonLabel } = compose(vars ?? sample, resource?.url ?? null, `${APP_URL}/baja/prueba`)
+    const group = c.filter ? await groupMissing(admin, o.workspace_id, c.filter, c.resource_id ?? null, [c.subject, c.body_html, c.post_html ?? '', c.button_label ?? '']) : null
+    return json({ subject: mail.subject, html: mail.html, content, post_content: postContent, button_label: buttonLabel, missing, data: vars, group_total: group?.total, group_missing: group?.counts ?? {} })
   }
 
   if (o.test) {
@@ -320,7 +327,7 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
     const { data: audience, error } = await admin.rpc('campaign_audience', { p_workspace: o.workspace_id, p_filter: { ...c.filter, resource_id: c.resource_id } })
     if (error) return json({ error: error.message }, 500)
     if (!audience?.length) return json({ error: 'empty_audience' }, 400)
-    const group = await groupMissing(admin, o.workspace_id, c.filter, c.resource_id, [c.subject, c.body_html, c.post_html ?? ''])
+    const group = await groupMissing(admin, o.workspace_id, c.filter, c.resource_id, [c.subject, c.body_html, c.post_html ?? '', c.button_label ?? ''])
     if (Object.keys(group.counts).length) return json({ error: 'missing_variables', detail: group.counts }, 400)
     const { data: claimed } = await admin.from('campaigns').update({ status: 'enviando' }).eq('id', c.id).eq('status', 'borrador').select('id')
     if (!claimed?.length) return json({ error: 'already_started' }, 409)
@@ -402,7 +409,7 @@ Deno.serve(async (req) => {
   const token = authHeader.replace('Bearer ', '')
   if (!token) return json({ error: 'missing_auth' }, 401)
 
-  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html } = await req.json().catch(() => ({}))
+  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html, button_label } = await req.json().catch(() => ({}))
   const isResource = Boolean(resource_id && lead_id && !campaign_id && !draft)
   if (!workspace_id || (!isResource && !campaign_id && !draft && (!Array.isArray(emails) || emails.length === 0))) {
     return json({ error: 'missing_fields' }, 400)
@@ -446,11 +453,12 @@ Deno.serve(async (req) => {
     const body = fill(String(message || resource.email_body || `Hola {nombre}, te comparto ${resource.title}.`))
 
     const post = postBlock(post_html, vars, missing)
+    const label = buttonText(button_label, resource.title, vars, missing)
 
     // El nombre vacío se tolera en un envío individual; el resto no.
     missing.delete('nombre')
     missing.delete('primer_nombre')
-    if (preview) return json({ to: lead.email, subject: finalSubject, content: body, post_content: post.text, missing: [...missing] })
+    if (preview) return json({ to: lead.email, subject: finalSubject, content: body, post_content: post.text, button_label: label, missing: [...missing] })
     if (missing.size) return json({ error: 'missing_variables', detail: Object.fromEntries([...missing].map((m) => [m, 1])) }, 400)
 
     const { data: send, error: sendError } = await admin
@@ -462,7 +470,7 @@ Deno.serve(async (req) => {
     const link = `${APP_URL}/r/${send.token}`
     const html = wrapBrandedEmail(
       body.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('') +
-        emailButton(link, resource.title, accentColor(brand?.secondary_color, brand?.primary_color)) +
+        emailButton(link, label, accentColor(brand?.secondary_color, brand?.primary_color)) +
         post.html,
       brand,
       brandName,

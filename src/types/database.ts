@@ -318,6 +318,7 @@ export type Campaign = {
   source: string
   sender_id?: string | null
   post_html?: string | null
+  button_label?: string | null
   created_at: string
   sent_at: string | null
 }

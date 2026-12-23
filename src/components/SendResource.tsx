@@ -13,6 +13,7 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
   const [postHtml, setPostHtml] = useState('')
+  const [buttonLabel, setButtonLabel] = useState('')
 
   function pick(id: string) {
     setResourceId(id)
@@ -20,13 +21,14 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
     setSubject(r ? r.email_subject || r.title : '')
     setMessage(r ? r.email_body || `Hola {nombre}, te comparto ${r.title}.` : '')
     setPostHtml('')
+    setButtonLabel('')
     send.reset()
   }
 
   const send = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.functions.invoke('send-lead-email', {
-        body: { workspace_id: workspaceId, lead_id: leadId, resource_id: resourceId, subject, message, post_html: postHtml },
+        body: { workspace_id: workspaceId, lead_id: leadId, resource_id: resourceId, subject, message, post_html: postHtml, button_label: buttonLabel },
       })
       if (error) throw new Error(await functionError(error))
     },
@@ -51,6 +53,7 @@ export default function SendResource({ workspaceId, leadId, onSent }: { workspac
         <>
           <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Asunto" className={inputCls} />
           <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={5} className={inputCls} />
+          <input value={buttonLabel} onChange={(e) => setButtonLabel(e.target.value)} maxLength={60} placeholder={`Texto del botón (por defecto: Ver ${resources.find((r) => r.id === resourceId)?.title ?? ''})`} className={inputCls} />
           <textarea value={postHtml} onChange={(e) => setPostHtml(e.target.value)} rows={3} placeholder="Mensaje después del botón (opcional)" className={inputCls} />
           <p className="text-xs text-slate-500">{'{nombre}'} se reemplaza por el nombre del lead. El botón para ver el recurso se agrega solo.</p>
           <button

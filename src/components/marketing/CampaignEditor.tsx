@@ -39,6 +39,7 @@ export default function CampaignEditor({
   const [postBody, setPostBody] = useState(campaign?.post_html ?? '')
   const [insertInPost, setInsertInPost] = useState(false) // campo donde se insertan las variables
   const postHtml = postBody.trim() ? ensureHtml(postBody) : null
+  const [buttonLabel, setButtonLabel] = useState(campaign?.button_label ?? '')
   const [filter, setFilter] = useState<AudienceFilter>(campaign?.filter ?? initialFilter ?? {})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -48,7 +49,7 @@ export default function CampaignEditor({
   // La vista previa la arma la misma función que envía.
   const [previewId, setPreviewId] = useState('')
   const contact = people.find((p) => p.lead_id === previewId) ?? people[0]
-  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), post_html: postHtml, resource_id: resourceId || null, sender_id: senderId || null, filter })
+  const draft = JSON.stringify({ subject, body_html: ensureHtml(body), post_html: postHtml, button_label: buttonLabel.trim() || null, resource_id: resourceId || null, sender_id: senderId || null, filter })
   const [settled, setSettled] = useState(draft)
   useEffect(() => {
     const t = setTimeout(() => setSettled(draft), 700)
@@ -88,6 +89,7 @@ export default function CampaignEditor({
       subject: subject.trim(),
       body_html: ensureHtml(body),
       post_html: postHtml,
+      button_label: buttonLabel.trim() || null,
       filter,
       sender_id: senderId || null,
     }
@@ -163,6 +165,12 @@ export default function CampaignEditor({
             ))}
             <span className="w-full text-brand-gray">Después de la barra | va el texto a usar si falta el dato.</span>
           </div>
+          {resource && (
+            <label className="block space-y-1 text-xs font-medium text-brand-gray">
+              Texto del botón
+              <input value={buttonLabel} onChange={(e) => setButtonLabel(e.target.value)} maxLength={60} placeholder={`Ver ${resource.title}`} className={inputCls} />
+            </label>
+          )}
           <label className="block space-y-1 text-xs font-medium text-brand-gray">
             {resourceId ? 'Mensaje después del botón (opcional)' : 'Segundo bloque, después del mensaje (opcional)'}
             <textarea value={postBody} onFocus={() => setInsertInPost(true)} onChange={(e) => setPostBody(e.target.value)} rows={5} placeholder="Va antes de la firma." className={inputCls} />
