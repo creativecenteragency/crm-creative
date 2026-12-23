@@ -11,6 +11,8 @@ import LeadDrawer from '../components/LeadDrawer'
 import WhatsAppButton from '../components/WhatsAppButton'
 import OpportunitiesDue from '../components/OpportunitiesDue'
 import PendingCalls from '../components/PendingCalls'
+import { useOpportunities } from '../hooks/useClients'
+import { dueOpportunities } from '../lib/opportunities'
 
 // Fecha local (YYYY-MM-DD). toISOString() usa UTC y de noche en Argentina ya es "mañana".
 function localDate(offsetDays = 0): string {
@@ -101,6 +103,8 @@ export default function TodayPage() {
   const [snoozeFor, setSnoozeFor] = useState<string | null>(null)
 
   const today = localDate()
+  const { data: opps = [] } = useOpportunities(workspaceId!)
+  const dueOpps = workspace?.crm_mode === 'advanced' ? dueOpportunities(opps) : []
 
   const active = useMemo(
     () => (leads ?? []).filter((l) => !l.is_spam && leadCountsForMetrics(l, kommoState?.valid_tags)),
@@ -147,8 +151,8 @@ export default function TodayPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Atrasados" value={overdueCount} tone="red" hint="Seguimientos vencidos" />
-        <Kpi label="Para hoy" value={todayCount} tone="amber" hint="Contactos de hoy" />
+        <Kpi label="Atrasados" value={overdueCount + dueOpps.filter((o) => o.next_contact_at! < today).length} tone="red" hint="Leads y propuestas vencidos" />
+        <Kpi label="Para hoy" value={todayCount + dueOpps.filter((o) => o.next_contact_at === today).length} tone="amber" hint="Leads y propuestas de hoy" />
         <Kpi label="Sin contactar" value={fresh.length} tone="blue" hint="Nuevos, sin fecha de contacto" />
         <Kpi label="En marcha" value={inProgress.length} tone="orange" hint="Reunión, propuesta o negociación" />
       </div>
