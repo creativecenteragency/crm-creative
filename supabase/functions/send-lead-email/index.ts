@@ -14,6 +14,7 @@ const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')!
 const FROM_EMAIL = Deno.env.get('FROM_EMAIL') ?? 'no-reply@creativecenter.ar'
 
+// Plantilla con la marca del workspace.
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://creativecenteragency.github.io/crm-creative'
 
 const CORS_HEADERS = {
@@ -32,6 +33,171 @@ function escapeHtml(t: string): string {
   return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+// Copia de wrapBrandedEmail (src/lib/emailTemplate.ts): mantener iguales.
+type WorkspaceBranding = { logo_url: string | null; primary_color: string | null; signature_name: string | null; signature_role: string | null }
+
+// Layout compartido por todos los emails que salen del CRM (leads, digests,
+// avisos de cuenta). Usa tablas en vez de flex/grid porque Outlook de escritorio
+// solo renderiza bien ese modelo — es la forma estándar de maquetar HTML de
+// email. Colores fijos en vez de las variables de Tailwind porque los clientes
+// de correo no leen hojas de estilo externas ni custom properties.
+function wrapBrandedEmail(
+  bodyHtml: string,
+  branding: Pick<WorkspaceBranding, 'logo_url' | 'primary_color' | 'signature_name' | 'signature_role'> | null | undefined,
+  workspaceName: string
+): string {
+  const color = branding?.primary_color || '#f98105'
+  const logoUrl = branding?.logo_url
+  const signatureName = branding?.signature_name
+  const signatureRole = branding?.signature_role
+
+  const headerInner = logoUrl
+    ? `<img src="${logoUrl}" alt="${workspaceName}" style="display:block; max-height:44px; max-width:240px;" />`
+    : `<span style="color:#ffffff; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
+
+  const signatureBlock =
+    signatureName || signatureRole
+      ? `<tr><td style="padding:0 32px 28px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-top:1px solid #eeece8; padding-top:16px;">
+            <p style="margin:0; font-size:14px; line-height:1.6; color:#151515; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+              ${signatureName ? `<strong>${signatureName}</strong><br/>` : ''}
+              ${signatureRole ? `<span style="color:#7d7b78;">${signatureRole}</span><br/>` : ''}
+              <span style="color:${color}; font-weight:600;">${workspaceName}</span>
+            </p>
+          </td></tr></table>
+        </td></tr>`
+      : ''
+
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${workspaceName}</title>
+</head>
+<body style="margin:0; padding:0; background:#f4f1ec;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ec;">
+<tr><td align="center" style="padding:32px 16px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px; background:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #eeece8;">
+    <tr><td style="background:${color}; padding:28px 32px; text-align:center;">
+      ${headerInner}
+    </td></tr>
+    <tr><td style="padding:32px 32px 28px; color:#151515; font-size:15px; line-height:1.65; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      ${bodyHtml}
+    </td></tr>
+    ${signatureBlock}
+    <tr><td style="padding:18px 32px; background:#f4f1ec; border-top:1px solid #eeece8; text-align:center;">
+      <p style="margin:0; font-size:12px; color:#7d7b78; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+        Enviado por ${workspaceName} — gestionado con el CRM de <span style="color:#151515; font-weight:600;">Creative Center</span>
+      </p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>`
+}
+
+// Envía una campaña en tandas. Con test=true manda una sola prueba al usuario, sin registrar nada.
+// deno-lint-ignore no-explicit-any
+async function sendCampaign(admin: any, o: any): Promise<Response> {
+  const { data: c } = await admin.from('campaigns').select('*').eq('id', o.campaign_id).eq('workspace_id', o.workspace_id).maybeSingle()
+  if (!c) return json({ error: 'not_found' }, 404)
+  const { data: branding } = await admin.from('workspace_branding').select('*').eq('workspace_id', o.workspace_id).maybeSingle()
+  const { data: resource } = c.resource_id
+    ? await admin.from('resources').select('*').eq('id', c.resource_id).maybeSingle()
+    : { data: null }
+
+  function compose(firstName: string, link: string | null, unsubscribeLink: string) {
+    const fill = (t: string) => t.replace(/\{nombre\}/gi, firstName)
+    const button = link && resource
+      ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:${branding?.primary_color || '#f98105'};color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${escapeHtml(resource.title)}</a></p>`
+      : ''
+    const footer = `<p style="margin-top:28px;font-size:12px;color:#999">¿No querés recibir más estos correos? <a href="${unsubscribeLink}" style="color:#999">Darme de baja</a></p>`
+    const inner = fill(c.body_html) + button + footer
+    return { subject: fill(c.subject), html: wrapBrandedEmail(inner, branding, o.workspaceName), text: stripHtml(fill(c.body_html)) + (link ? `\n\n${link}` : '') + `\n\nDarme de baja: ${unsubscribeLink}` }
+  }
+
+  async function deliver(to: string, mail: { subject: string; html: string; text: string }) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: o.from, ...o.replyTo, to, ...mail }),
+    })
+    return res.ok ? null : { status: res.status, detail: await res.text() }
+  }
+
+  if (o.test) {
+    const mail = compose('(nombre)', resource?.url ?? null, `${APP_URL}/baja/prueba`)
+    const fail = await deliver(o.user.email, { ...mail, subject: `[PRUEBA] ${mail.subject}` })
+    return fail ? json({ error: fail.detail }, 502) : json({ ok: true, test_to: o.user.email })
+  }
+
+  // La lista se congela al empezar a enviar, y se calcula en ese momento.
+  if (c.status === 'borrador') {
+    const { data: audience, error } = await admin.rpc('campaign_audience', { p_workspace: o.workspace_id, p_filter: { ...c.filter, resource_id: c.resource_id } })
+    if (error) return json({ error: error.message }, 500)
+    if (!audience?.length) return json({ error: 'empty_audience' }, 400)
+    const { data: claimed } = await admin.from('campaigns').update({ status: 'enviando' }).eq('id', c.id).eq('status', 'borrador').select('id')
+    if (!claimed?.length) return json({ error: 'already_started' }, 409)
+    const rows = audience.map((a: { lead_id: string; email: string }) => ({ campaign_id: c.id, workspace_id: o.workspace_id, lead_id: a.lead_id, email: a.email }))
+    const { error: insertError } = await admin.from('campaign_recipients').insert(rows)
+    if (insertError) return json({ error: insertError.message }, 500)
+  }
+
+  const { data: pending } = await admin
+    .from('campaign_recipients')
+    .select('id, lead_id, email, leads(first_name, unsubscribed_at)')
+    .eq('campaign_id', c.id)
+    .eq('status', 'pendiente')
+    .limit(40)
+
+  let sent = 0
+  let failed = 0
+  let stopped: string | null = null
+  for (const r of pending ?? []) {
+    if (r.leads?.unsubscribed_at) {
+      await admin.from('campaign_recipients').update({ status: 'omitido' }).eq('id', r.id)
+      continue
+    }
+    // Se reserva antes de enviar, para que dos llamadas a la vez no manden el mismo mail.
+    const { data: mine } = await admin.from('campaign_recipients').update({ status: 'enviado', sent_at: new Date().toISOString() }).eq('id', r.id).eq('status', 'pendiente').select('id')
+    if (!mine?.length) continue
+    let token: string | null = null
+    if (resource) {
+      const { data: s } = await admin.from('resource_sends').insert({ workspace_id: o.workspace_id, resource_id: resource.id, lead_id: r.lead_id }).select('token').single()
+      token = s?.token ?? null
+    }
+    const mail = compose((r.leads?.first_name ?? '').trim(), token ? `${APP_URL}/r/${token}` : null, `${APP_URL}/baja/${r.id}`)
+    const fail = await deliver(r.email, mail)
+    if (fail) {
+      if (token) await admin.from('resource_sends').delete().eq('token', token)
+      // Límite de Resend: queda pendiente para seguir más tarde.
+      const limit = fail.status === 429
+      await admin.from('campaign_recipients').update({ status: limit ? 'pendiente' : 'error', sent_at: null, error: fail.detail.slice(0, 300) }).eq('id', r.id)
+      if (limit) {
+        stopped = fail.detail
+        break
+      }
+      failed += 1
+      continue
+    }
+    sent += 1
+    await admin.from('campaign_recipients').update({ resource_send_id: token }).eq('id', r.id)
+    await admin.from('lead_emails').insert({ lead_id: r.lead_id, workspace_id: o.workspace_id, template_slot: null, subject: mail.subject, body_html: mail.html, sent_by: o.user.id })
+    if (resource) {
+      await admin.from('sent_files').insert({ workspace_id: o.workspace_id, lead_id: r.lead_id, title: resource.title, kind: 'archivo', url: resource.url, channel: 'email', note: `Campaña: ${c.name}`, user_id: o.user.id, resource_send_id: token })
+    } else {
+      await admin.from('lead_interactions').insert({ lead_id: r.lead_id, workspace_id: o.workspace_id, user_id: o.user.id, kind: 'contacto', channel: 'email', occurred_on: new Date().toISOString().slice(0, 10), summary: `Campaña de marketing: ${c.name} — ${mail.subject}`, source: 'marketing' })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600))
+  }
+
+  const { count } = await admin.from('campaign_recipients').select('id', { count: 'exact', head: true }).eq('campaign_id', c.id).eq('status', 'pendiente')
+  if (!count) await admin.from('campaigns').update({ status: 'enviada', sent_at: new Date().toISOString() }).eq('id', c.id)
+  return json({ ok: true, sent, failed, remaining: count ?? 0, stopped })
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]+>/g, ' ')
@@ -47,9 +213,9 @@ Deno.serve(async (req) => {
   const token = authHeader.replace('Bearer ', '')
   if (!token) return json({ error: 'missing_auth' }, 401)
 
-  const { workspace_id, emails, resource_id, lead_id, subject, message } = await req.json().catch(() => ({}))
+  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test } = await req.json().catch(() => ({}))
   const isResource = Boolean(resource_id && lead_id)
-  if (!workspace_id || (!isResource && (!Array.isArray(emails) || emails.length === 0))) {
+  if (!workspace_id || (!isResource && !campaign_id && (!Array.isArray(emails) || emails.length === 0))) {
     return json({ error: 'missing_fields' }, 400)
   }
 
@@ -121,6 +287,8 @@ Deno.serve(async (req) => {
     })
     return json({ ok: true, sent: 1, to: lead.email, subject: finalSubject })
   }
+
+  if (campaign_id) return await sendCampaign(admin, { workspace_id, campaign_id, test: Boolean(test), user: userData.user, from, replyTo, workspaceName: ws?.name ?? '' })
 
   let sent = 0
   const errors: string[] = []

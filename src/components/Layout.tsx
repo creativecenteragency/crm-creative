@@ -219,6 +219,9 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <NavItem to={`${base}/oportunidades`} icon={<IconTarget />} badge={dueOppCount}>
                   Oportunidades
                 </NavItem>
+                <NavItem to={`${base}/marketing`} icon={<IconMail />}>
+                  Marketing
+                </NavItem>
                 <NavItem to={`${base}/recursos`} icon={<IconBook />}>
                   Recursos
                 </NavItem>

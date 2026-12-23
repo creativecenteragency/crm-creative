@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.12.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.13.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -633,7 +633,7 @@ Deno.serve(
             annotations: { destructiveHint: true, openWorldHint: true },
           },
           async (a) => {
-            const { data: lead } = await supabase.from('leads').select('workspace_id, first_name, email, lost_reason').eq('id', a.lead_id).maybeSingle()
+            const { data: lead } = await supabase.from('leads').select('workspace_id, first_name, email, lost_reason, unsubscribed_at').eq('id', a.lead_id).maybeSingle()
             if (!lead) throw new Error('No encontré ese lead (o no tenés acceso).')
             if (!lead.email) throw new Error('El lead no tiene email.')
             const { data: r } = await supabase.from('resources').select('*').eq('id', a.recurso_id).eq('workspace_id', lead.workspace_id).maybeSingle()
@@ -642,7 +642,7 @@ Deno.serve(
             const asunto = fill(a.asunto || r.email_subject || r.title)
             const mensaje = fill(a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`)
             if (!a.confirmado) {
-              const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) ? 'ATENCIÓN: este lead está marcado como "no contactar".' : undefined
+              const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) || lead.unsubscribed_at ? 'ATENCIÓN: este lead está marcado como "no contactar" o se dio de baja.' : undefined
               return texto({ enviado: false, aviso, vista_previa: { para: lead.email, asunto, mensaje, recurso: r.title }, siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.' })
             }
             const { error } = await supabase.functions.invoke('send-lead-email', {
@@ -653,6 +653,262 @@ Deno.serve(
               throw new Error('No se pudo enviar: ' + (detalle || error.message))
             }
             return texto({ enviado: true, para: lead.email, asunto })
+          }
+        )
+
+        const FILTRO = z
+          .object({
+            motivos: z.array(z.enum(['sin_respuesta', 'no_ahora', 'precio', 'otra_agencia'])).optional().describe('Motivo de pérdida'),
+            estados: z.array(z.enum(ESTADOS)).optional(),
+            etiquetas: z.array(z.string()).optional().describe('Entre categorías distintas exige todas; dentro de una categoría alcanza con una'),
+            excluir_etiquetas: z.array(z.string()).optional(),
+          })
+          .describe('Grupo de destinatarios. Vacío = todos los contactables. Los "no contactar", las bajas, los ganados y el spam quedan siempre afuera.')
+        const aFiltro = (f: any) => ({ reasons: f?.motivos ?? [], statuses: f?.estados ?? [], tags: f?.etiquetas ?? [], exclude_tags: f?.excluir_etiquetas ?? [] })
+
+        async function audiencia(ws: string, filtro: Record<string, unknown>, recursoId?: string | null) {
+          const { data, error } = await supabase.rpc('campaign_audience', { p_workspace: ws, p_filter: { ...filtro, resource_id: recursoId ?? '' } })
+          if (error) throw new Error(error.message)
+          return (data ?? []) as any[]
+        }
+        async function campana(id: string) {
+          const { data, error } = await supabase.from('campaigns').select('*').eq('id', id).maybeSingle()
+          if (error) throw new Error(error.message)
+          if (!data) throw new Error('No encontré esa campaña.')
+          return data
+        }
+        async function enviarCampana(body: Record<string, unknown>) {
+          const { data, error } = await supabase.functions.invoke('send-lead-email', { body })
+          if (error) {
+            const detalle = await (error as any).context?.text?.().catch(() => '')
+            throw new Error('No se pudo enviar: ' + (detalle || error.message))
+          }
+          return data as any
+        }
+
+        server.registerTool(
+          'panorama_marketing',
+          {
+            description:
+              'Panorama para decidir a quién enviar qué: catálogo de etiquetas, cuántos contactos hay por etiqueta y por motivo de pérdida, y los recursos disponibles con sus etiquetas.',
+            inputSchema: z.object({ cliente: z.string().describe('Nombre del workspace, ej: Creative Center') }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const [personas, { data: etiquetas }, { data: recursos }] = await Promise.all([
+              audiencia(ws, {}),
+              supabase.from('marketing_tags').select('name, category').eq('workspace_id', ws).order('category'),
+              supabase.from('resources').select('id, title, kind, tags').eq('workspace_id', ws),
+            ])
+            return texto({
+              contactables: personas.length,
+              etiquetas: (etiquetas ?? []).map((t: any) => ({ nombre: t.name, categoria: t.category, contactos: personas.filter((p) => p.mkt_tags.includes(t.name)).length })),
+              por_motivo: ['sin_respuesta', 'no_ahora', 'precio', 'otra_agencia'].map((m) => ({ motivo: m, contactos: personas.filter((p) => p.lost_reason === m).length })),
+              recursos,
+            })
+          }
+        )
+
+        server.registerTool(
+          'listar_contactos_marketing',
+          {
+            description: 'Contactos de un grupo, con sus etiquetas y los recursos que ya recibieron. Con recurso_id excluye a quienes ya recibieron ese recurso.',
+            inputSchema: z.object({ cliente: z.string(), filtro: FILTRO.optional(), recurso_id: z.string().uuid().optional() }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const personas = await audiencia(ws, aFiltro(a.filtro), a.recurso_id)
+            const { data: envios } = await supabase.from('resource_sends').select('lead_id, resources(title)').eq('workspace_id', ws)
+            return texto({
+              total: personas.length,
+              contactos: personas.map((p) => ({
+                lead_id: p.lead_id,
+                nombre: p.name,
+                email: p.email,
+                motivo: p.lost_reason ?? undefined,
+                etiquetas: p.mkt_tags,
+                ya_recibio: (envios ?? []).filter((e: any) => e.lead_id === p.lead_id).map((e: any) => e.resources?.title),
+              })),
+            })
+          }
+        )
+
+        server.registerTool(
+          'etiquetar_leads',
+          {
+            description: 'Agrega o quita etiquetas de marketing a varios leads. Usar solo etiquetas del catálogo (ver panorama_marketing) y solo con datos que consten.',
+            inputSchema: z.object({ lead_ids: z.array(z.string().uuid()).min(1).max(200), agregar: z.array(z.string()).default([]), quitar: z.array(z.string()).default([]) }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async (a) => {
+            const { data, error } = await supabase.rpc('tag_leads', { p_ids: a.lead_ids, p_add: a.agregar, p_remove: a.quitar })
+            if (error) throw new Error(error.message)
+            return texto({ leads_actualizados: data })
+          }
+        )
+
+        server.registerTool(
+          'crear_etiqueta',
+          {
+            description: 'Suma una etiqueta al catálogo de marketing. Categorías: plataforma, rubro, situacion, interes.',
+            inputSchema: z.object({ cliente: z.string(), nombre: z.string().min(1).max(60), categoria: z.enum(['plataforma', 'rubro', 'situacion', 'interes']) }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const { error } = await supabase.from('marketing_tags').insert({ workspace_id: ws, name: a.nombre.trim(), category: a.categoria })
+            if (error) throw new Error(error.code === '23505' ? 'Esa etiqueta ya existe.' : error.message)
+            return texto({ creada: a.nombre })
+          }
+        )
+
+        server.registerTool(
+          'guardar_recurso',
+          {
+            description:
+              'Agrega a la biblioteca un recurso que ya está publicado en un link (video, tutorial, noticia, ebook). Para subir un archivo se usa el CRM. Las etiquetas indican para quién es.',
+            inputSchema: z.object({
+              cliente: z.string(),
+              titulo: z.string().min(1).max(200),
+              tipo: z.enum(['ebook', 'brief', 'caso', 'video', 'tutorial', 'novedad', 'presentacion', 'otro']),
+              link: z.string().url().startsWith('http'),
+              descripcion: z.string().max(1000).optional(),
+              etiquetas: z.array(z.string()).optional(),
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const { data, error } = await supabase
+              .from('resources')
+              .insert({ workspace_id: ws, title: a.titulo, kind: a.tipo, url: a.link, description: a.descripcion ?? null, tags: a.etiquetas ?? [] })
+              .select('id')
+              .single()
+            if (error) throw new Error(error.message)
+            return texto({ guardado: true, recurso_id: data.id })
+          }
+        )
+
+        server.registerTool(
+          'preparar_campana',
+          {
+            description:
+              'Crea (o modifica, con campana_id) el BORRADOR de una campaña de email a un grupo. No envía nada. Escribir contenido_html simple (p, ul, li, strong, a, h2), sin html/head/body ni estilos de marco: el CRM agrega encabezado con logo, colores, firma, botón al recurso y link de baja. {nombre} se reemplaza por el nombre. Tono de la agencia: cercano, profesional, en español rioplatense. Después mostrar al usuario asunto, texto y cantidad de destinatarios.',
+            inputSchema: z.object({
+              cliente: z.string(),
+              campana_id: z.string().uuid().optional(),
+              nombre: z.string().min(1).max(120).describe('Nombre interno'),
+              asunto: z.string().min(1).max(200),
+              contenido_html: z.string().min(1).max(20000),
+              recurso_id: z.string().uuid().optional(),
+              filtro: FILTRO,
+            }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const filtro = aFiltro(a.filtro)
+            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro }
+            const q = a.campana_id
+              ? supabase.from('campaigns').update(valores).eq('id', a.campana_id)
+              : supabase.from('campaigns').insert({ ...valores, source: 'chatgpt' })
+            const { data, error } = await q.select('id').single()
+            if (error) throw new Error(error.message)
+            const personas = await audiencia(ws, filtro, a.recurso_id)
+            return texto({
+              campana_id: data.id,
+              estado: 'borrador',
+              destinatarios: personas.length,
+              ejemplos: personas.slice(0, 10).map((p) => ({ nombre: p.name, email: p.email })),
+              siguiente: 'Mostrale el borrador al usuario. Ofrecé enviar_prueba. Puede ver la vista previa en CRM → Marketing → Campañas.',
+            })
+          }
+        )
+
+        server.registerTool(
+          'enviar_prueba',
+          {
+            description: 'Envía la campaña en borrador solo al email del usuario, para revisarla.',
+            inputSchema: z.object({ campana_id: z.string().uuid() }),
+            annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+          },
+          async (a) => {
+            const c = await campana(a.campana_id)
+            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id, test: true })
+            return texto({ prueba_enviada_a: r.test_to })
+          }
+        )
+
+        server.registerTool(
+          'enviar_campana',
+          {
+            description:
+              'ENVÍA una campaña a su grupo (irreversible). Solo después de que el usuario vio asunto, texto y cantidad de destinatarios y lo aprobó explícitamente. destinatarios_aprobados es la cantidad que aprobó; si el grupo cambió, no se envía. Envía hasta 40 por llamada: si quedan pendientes, volver a llamar.',
+            inputSchema: z.object({ campana_id: z.string().uuid(), destinatarios_aprobados: z.number().int().min(1), confirmado: z.boolean() }),
+            annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+          },
+          async (a) => {
+            if (!a.confirmado) throw new Error('Falta la aprobación del usuario.')
+            const c = await campana(a.campana_id)
+            if (c.status === 'enviada') throw new Error('Esa campaña ya se envió.')
+            if (c.status === 'borrador') {
+              const personas = await audiencia(c.workspace_id, c.filter, c.resource_id)
+              if (personas.length !== a.destinatarios_aprobados) {
+                throw new Error('El grupo ahora tiene ' + personas.length + ' contactos, no ' + a.destinatarios_aprobados + '. Pedí aprobación de nuevo.')
+              }
+            }
+            const r = await enviarCampana({ workspace_id: c.workspace_id, campaign_id: c.id })
+            return texto({ enviados: r.sent, fallidos: r.failed, pendientes: r.remaining, limite_alcanzado: Boolean(r.stopped) })
+          }
+        )
+
+        server.registerTool(
+          'resultados_campanas',
+          {
+            description: 'Registro de campañas con enviados, aperturas del link, respuestas, reuniones o propuestas posteriores y bajas. Con campana_id, detalle por contacto.',
+            inputSchema: z.object({ cliente: z.string(), campana_id: z.string().uuid().optional() }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const [{ data: cs, error }, { data: rs, error: e2 }] = await Promise.all([
+              supabase.from('campaigns').select('id, name, subject, status, created_at, sent_at').eq('workspace_id', ws).order('created_at', { ascending: false }),
+              supabase.rpc('campaign_recipient_status', { p_workspace: ws }),
+            ])
+            if (error || e2) throw new Error((error ?? e2)!.message)
+            const todas = (rs ?? []) as any[]
+            return texto(
+              (cs ?? [])
+                .filter((c: any) => !a.campana_id || c.id === a.campana_id)
+                .map((c: any) => {
+                  const e = todas.filter((r) => r.campaign_id === c.id && r.status === 'enviado')
+                  return {
+                    ...c,
+                    enviados: e.length,
+                    abrieron_link: e.filter((r) => r.opened).length,
+                    respondieron: e.filter((r) => r.replied).length,
+                    reunion_o_propuesta: e.filter((r) => r.advanced).length,
+                    bajas: e.filter((r) => r.unsubscribed).length,
+                    detalle: a.campana_id ? todas.filter((r) => r.campaign_id === c.id) : undefined,
+                  }
+                })
+            )
+          }
+        )
+
+        server.registerTool(
+          'marcar_respuesta',
+          {
+            description: 'Marca que un contacto respondió una campaña (id del destinatario, ver resultados_campanas con campana_id). Queda en su historial.',
+            inputSchema: z.object({ destinatario_id: z.string().uuid() }),
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+          },
+          async (a) => {
+            const { data, error } = await supabase.rpc('mark_campaign_reply', { p_recipient: a.destinatario_id })
+            if (error || !data) throw new Error(error?.message ?? 'No encontré ese destinatario.')
+            return texto({ marcado: true })
           }
         )
 

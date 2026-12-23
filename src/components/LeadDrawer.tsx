@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Lead, LeadRating, LeadStatus } from '../types/database'
 import LostReasonField from './LostReasonField'
+import LeadTags from './marketing/LeadTags'
 import { RATING_LABELS, STATUS_LABELS, useDeleteLead, useUpdateLead } from '../hooks/useLeads'
 import { useAuth } from '../context/AuthContext'
 import { useEmailTemplates } from '../hooks/useEmailTemplates'
@@ -575,7 +576,12 @@ export default function LeadDrawer({
           {activeTab === 'ficha' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="profile" />}
           {activeTab === 'historial' && <LeadAdvanced lead={lead} statusLabel={STATUS_LABELS[status] ?? status} part="timeline" />}
           {activeTab === 'llamadas' && <CallList column="lead_id" id={lead.id} />}
-          {activeTab === 'envios' && <SentFiles workspaceId={lead.workspace_id} leadId={lead.id} />}
+          {activeTab === 'envios' && (
+            <div className="space-y-4">
+              <LeadTags key={lead.id} lead={lead} />
+              <SentFiles workspaceId={lead.workspace_id} leadId={lead.id} />
+            </div>
+          )}
           {activeTab === 'gestion' && <div className="space-y-6 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{manageBlock}</div>}
           {activeTab === 'contacto' && <div className="space-y-4 rounded-xl border border-brand-line bg-white p-5 shadow-sm">{contactBlock}</div>}
           {activeTab === 'notas' && <div className="rounded-xl border border-brand-line bg-white p-5 shadow-sm">{notesBlock}</div>}

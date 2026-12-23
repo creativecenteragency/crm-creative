@@ -8,6 +8,8 @@ import SetPassword from './pages/SetPassword'
 import OAuthConsent from './pages/OAuthConsent'
 import OpenResourcePage from './pages/OpenResourcePage'
 import ResourcesPage from './pages/ResourcesPage'
+import MarketingPage from './pages/MarketingPage'
+import UnsubscribePage from './pages/UnsubscribePage'
 import TodayPage from './pages/TodayPage'
 import LeadsPage from './pages/LeadsPage'
 import KanbanPage from './pages/KanbanPage'
@@ -39,6 +41,17 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/oauth/consent" element={<OAuthConsent />} />
       <Route path="/r/:token" element={<OpenResourcePage />} />
+      <Route path="/baja/:token" element={<UnsubscribePage />} />
+      <Route
+        path="/w/:workspaceId/marketing"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <MarketingPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/w/:workspaceId/recursos"

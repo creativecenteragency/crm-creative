@@ -4,10 +4,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { RESOURCE_KINDS, useResources } from '../hooks/useResources'
 import TagInput from '../components/TagInput'
+import { useMarketingTags } from '../hooks/useMarketing'
 import type { Resource, ResourceKind } from '../types/database'
 
 const inputCls = 'w-full rounded-md border border-brand-line bg-white px-3 py-2 text-sm'
-const TAGS = ['Tiendanube', 'WooCommerce', 'Shopify', 'E-commerce', 'B2B', 'Bazar']
 
 export default function ResourcesPage() {
   const { workspaceId } = useParams()
@@ -108,6 +108,7 @@ function ResourceForm({
   const [file, setFile] = useState<File | null>(null)
   const [subject, setSubject] = useState(resource?.email_subject ?? '')
   const [body, setBody] = useState(resource?.email_body ?? '')
+  const { data: catalog = [] } = useMarketingTags(workspaceId)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -167,7 +168,7 @@ function ResourceForm({
           ))}
         </select>
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Descripción (para vos y para ChatGPT)" className={inputCls} />
-        <TagInput value={tags} onChange={setTags} suggestions={TAGS} placeholder="Etiquetas: Tiendanube, Bazar…" />
+        <TagInput value={tags} onChange={setTags} suggestions={catalog.map((t) => t.name)} placeholder="¿Para quién es? Tiendanube, Bazar…" />
         <div className="space-y-2 rounded-lg border border-brand-line bg-white p-3">
           <label className="block text-xs font-medium text-slate-500">{resource?.file_path ? 'Reemplazar el archivo (opcional)' : 'Subir archivo (hasta 50 MB)'}</label>
           <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />

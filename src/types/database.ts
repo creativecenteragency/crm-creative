@@ -242,7 +242,7 @@ export type SentFile = {
   created_at: string
 }
 
-export type ResourceKind = 'ebook' | 'brief' | 'caso' | 'novedad' | 'presentacion' | 'otro'
+export type ResourceKind = 'ebook' | 'brief' | 'caso' | 'video' | 'tutorial' | 'novedad' | 'presentacion' | 'otro'
 
 export type Resource = {
   id: string
@@ -279,6 +279,43 @@ export type LeadsColumnPreferences = {
 }
 
 // Filtros y orden de la tabla de leads que el usuario puede guardar como su vista.
+export type TagCategory = 'plataforma' | 'rubro' | 'situacion' | 'interes'
+export type MarketingTag = { id: string; workspace_id: string; name: string; category: TagCategory }
+export type AudienceFilter = {
+  reasons?: string[]
+  statuses?: string[]
+  tags?: string[]
+  exclude_tags?: string[]
+  resource_id?: string
+}
+export type Campaign = {
+  id: string
+  workspace_id: string
+  name: string
+  resource_id: string | null
+  subject: string
+  body_html: string
+  filter: AudienceFilter
+  status: 'borrador' | 'enviando' | 'enviada'
+  source: string
+  created_at: string
+  sent_at: string | null
+}
+export type AudienceRow = { lead_id: string; name: string; email: string; status: string; lost_reason: string | null; mkt_tags: string[] }
+export type CampaignRecipientStatus = {
+  id: string
+  campaign_id: string
+  lead_id: string
+  name: string
+  email: string
+  status: string
+  sent_at: string | null
+  opened: boolean
+  replied: boolean
+  advanced: boolean
+  unsubscribed: boolean
+}
+
 export type LostReason = 'sin_respuesta' | 'no_ahora' | 'precio' | 'otra_agencia' | 'no_califica' | 'cerro_no_contactar'
 
 export type LeadsView = {
@@ -299,6 +336,8 @@ export type LeadsView = {
 
 export type Lead = {
   lost_reason: LostReason | null
+  mkt_tags: string[]
+  unsubscribed_at: string | null
   id: string
   workspace_id: string
   created_at: string
@@ -441,6 +480,18 @@ export type Database = {
         Update: Partial<SentFile>
         Relationships: []
       }
+      marketing_tags: {
+        Row: MarketingTag
+        Insert: Partial<MarketingTag> & { workspace_id: string; name: string; category: TagCategory }
+        Update: Partial<MarketingTag>
+        Relationships: []
+      }
+      campaigns: {
+        Row: Campaign
+        Insert: Partial<Campaign> & { workspace_id: string; name: string; subject: string; body_html: string }
+        Update: Partial<Campaign>
+        Relationships: []
+      }
       resources: {
         Row: Resource
         Insert: Partial<Resource> & { workspace_id: string; title: string; url: string }
@@ -486,6 +537,26 @@ export type Database = {
     }
     Views: Record<string, never>
     Functions: {
+      campaign_audience: {
+        Args: { p_workspace: string; p_filter: AudienceFilter }
+        Returns: AudienceRow[]
+      }
+      campaign_recipient_status: {
+        Args: { p_workspace: string }
+        Returns: CampaignRecipientStatus[]
+      }
+      mark_campaign_reply: {
+        Args: { p_recipient: string }
+        Returns: boolean
+      }
+      tag_leads: {
+        Args: { p_ids: string[]; p_add: string[]; p_remove: string[] }
+        Returns: number
+      }
+      unsubscribe: {
+        Args: { p_token: string }
+        Returns: boolean
+      }
       open_resource: {
         Args: { p_token: string }
         Returns: string | null

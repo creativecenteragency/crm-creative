@@ -6,6 +6,8 @@ export const RESOURCE_KINDS: Record<ResourceKind, string> = {
   ebook: 'Ebook',
   brief: 'Brief de servicios',
   caso: 'Caso de éxito',
+  video: 'Video',
+  tutorial: 'Tutorial',
   novedad: 'Novedad',
   presentacion: 'Presentación',
   otro: 'Otro',
