@@ -182,8 +182,16 @@ async function loadSender(admin: any, workspaceId: string, userId: string | null
 }
 
 // Variables de personalización: {empresa} o, con texto alternativo si falta el dato, {empresa|tu negocio}.
-const VARIABLES = ['nombre', 'empresa', 'tienda', 'website', 'plataforma', 'origen', 'fecha_ingreso', 'consulta']
+const VARIABLES = ['nombre', 'primer_nombre', 'empresa', 'tienda', 'website', 'plataforma', 'origen', 'fecha_ingreso', 'consulta']
 const LEAD_COLUMNS = 'id, first_name, email, message, created_at, origin_label, source_channel, extra, profile, mkt_tags, unsubscribed_at'
+
+// Primera palabra del nombre, bien capitalizada. Emails, números o iniciales cuentan como vacío.
+function firstName(full: string): string {
+  const word = full.split(/\s+/)[0] ?? ''
+  if (word.length < 2 || /[^\p{L}'’-]/u.test(word)) return ''
+  const sameCase = word === word.toLowerCase() || word === word.toUpperCase()
+  return sameCase ? word[0].toUpperCase() + word.slice(1).toLowerCase() : word
+}
 
 // deno-lint-ignore no-explicit-any
 function leadVars(lead: any): Record<string, string> {
@@ -194,6 +202,7 @@ function leadVars(lead: any): Record<string, string> {
   const message = pick(lead?.message)
   return {
     nombre: pick(lead?.first_name),
+    primer_nombre: firstName(pick(lead?.first_name)),
     empresa: pick(e.company, e.Empresa, e.empresa, p.company),
     tienda: pick(p.store_name, e.tienda, e.Tienda),
     website: pick(p.website, e.website, e.web, e.Web, e.url),
@@ -426,6 +435,7 @@ Deno.serve(async (req) => {
 
     // El nombre vacío se tolera en un envío individual; el resto no.
     missing.delete('nombre')
+    missing.delete('primer_nombre')
     if (preview) return json({ to: lead.email, subject: finalSubject, content: body, missing: [...missing] })
     if (missing.size) return json({ error: 'missing_variables', detail: Object.fromEntries([...missing].map((m) => [m, 1])) }, 400)
 

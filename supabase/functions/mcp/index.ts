@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.15.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.16.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -902,7 +902,8 @@ Deno.serve(
             texto({
               sintaxis: '{variable} o {variable|texto si falta el dato}. Sin alternativa, si a algún destinatario le falta el dato la campaña no se envía.',
               variables: {
-                nombre: 'Nombre del contacto',
+                primer_nombre: 'Solo el primer nombre (recomendado para saludar)',
+                nombre: 'Nombre tal como está registrado',
                 empresa: 'Empresa',
                 tienda: 'Nombre de la tienda, si consta',
                 website: 'URL de la tienda',
