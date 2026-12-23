@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLeads, useUpdateLead, STATUS_LABELS } from '../hooks/useLeads'
-import type { Lead, LeadStatus } from '../types/database'
+import type { Lead, LeadStatus, LostReason } from '../types/database'
 import { KanbanCardFields, KanbanFieldsMenu, useKanbanFields } from '../lib/kanbanFields'
 import LeadDrawer from '../components/LeadDrawer'
+import LostReasonField, { RecontactBadge } from '../components/LostReasonField'
 import KommoKanban from '../components/KommoKanban'
 import { useWorkspace } from '../hooks/useAdmin'
 import { useKommoSyncState } from '../hooks/useKommoSync'
@@ -15,6 +16,32 @@ export default function KanbanPage() {
   const updateLead = useUpdateLead(workspaceId)
   const [selected, setSelected] = useState<Lead | null>(null)
   const [dragOverStatus, setDragOverStatus] = useState<LeadStatus | null>(null)
+  // Lead recién pasado a Perdido, para preguntar el motivo.
+  const [askReason, setAskReason] = useState<Lead | null>(null)
+  const [reason, setReason] = useState<LostReason | null>(null)
+  const [recontactDate, setRecontactDate] = useState('')
+
+  function move(id: string, status: LeadStatus) {
+    const lead = leads?.find((l) => l.id === id)
+    if (!lead || lead.status === status) return
+    updateLead.mutate({ id, changes: { status } })
+    if (status === 'perdido') {
+      setReason(null)
+      setRecontactDate('')
+      setAskReason(lead)
+    }
+  }
+
+  function saveReason() {
+    updateLead.mutate({
+      id: askReason!.id,
+      changes: {
+        lost_reason: reason,
+        ...(reason === 'no_ahora' && recontactDate ? { next_contact_at: recontactDate } : {}),
+      },
+    })
+    setAskReason(null)
+  }
   const { data: workspace } = useWorkspace(workspaceId)
   const cardFields = useKanbanFields(workspaceId)
   const { data: kommoState } = useKommoSyncState(workspaceId)
@@ -75,7 +102,7 @@ export default function KanbanPage() {
               onDrop={(e) => {
                 e.preventDefault()
                 const leadId = e.dataTransfer.getData('text/lead-id')
-                if (leadId) updateLead.mutate({ id: leadId, changes: { status } })
+                if (leadId) move(leadId, status)
                 setDragOverStatus(null)
               }}
               className={`w-72 shrink-0 rounded-lg border bg-white flex flex-col ${
@@ -99,11 +126,12 @@ export default function KanbanPage() {
                       {lead.first_name} {lead.last_name}
                     </p>
                     <KanbanCardFields lead={lead} fields={cardFields.fields} />
+                    {lead.status === 'perdido' && <RecontactBadge reason={lead.lost_reason} />}
                     {/* El drag-and-drop es HTML5 nativo y no funciona por touch;
                         en mobile cambiamos el estado con este select en su lugar. */}
                     <select
                       value={lead.status}
-                      onChange={(e) => updateLead.mutate({ id: lead.id, changes: { status: e.target.value as LeadStatus } })}
+                      onChange={(e) => move(lead.id, e.target.value as LeadStatus)}
                       onClick={(e) => e.stopPropagation()}
                       className="mt-2 w-full text-xs rounded border border-brand-line px-1.5 py-1 md:hidden"
                     >
@@ -123,6 +151,37 @@ export default function KanbanPage() {
           )
         })}
       </div>
+      )}
+
+      {askReason && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50" />
+          <div className="relative w-full max-w-sm space-y-3 rounded-xl bg-white p-5 shadow-2xl">
+            <h2 className="font-display text-lg font-semibold text-brand-carbon">
+              ¿Por qué se perdió {askReason.first_name} {askReason.last_name}?
+            </h2>
+            <LostReasonField value={reason} onChange={setReason} />
+            {reason === 'no_ahora' && (
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-500">¿Cuándo recontactar? (opcional)</label>
+                <input
+                  type="date"
+                  value={recontactDate}
+                  onChange={(e) => setRecontactDate(e.target.value)}
+                  className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+            <div className="flex items-center gap-3">
+              <button onClick={saveReason} disabled={!reason} className="rounded-md bg-brand-orange px-4 py-2 text-sm font-semibold text-brand-carbon disabled:opacity-40">
+                Guardar
+              </button>
+              <button onClick={() => setAskReason(null)} className="text-sm text-slate-500 hover:underline">
+                Ahora no
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {selected && <LeadDrawer lead={selected} onClose={() => setSelected(null)} />}

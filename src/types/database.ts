@@ -279,7 +279,10 @@ export type LeadsColumnPreferences = {
 }
 
 // Filtros y orden de la tabla de leads que el usuario puede guardar como su vista.
+export type LostReason = 'sin_respuesta' | 'no_ahora' | 'precio' | 'otra_agencia' | 'no_califica' | 'cerro_no_contactar'
+
 export type LeadsView = {
+  recontact?: 'all' | 'si' | 'no' | 'sin_motivo'
   status: LeadStatus | 'all'
   rating: LeadRating | 'all'
   // 'all' o el nombre del origen (ver lib/origin).
@@ -295,6 +298,7 @@ export type LeadsView = {
 }
 
 export type Lead = {
+  lost_reason: LostReason | null
   id: string
   workspace_id: string
   created_at: string

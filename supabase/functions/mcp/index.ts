@@ -22,7 +22,7 @@ import { z } from 'npm:zod@^4.3.6'
 
 const ESTADOS = ['nuevo', 'contactado', 'reunion', 'cotizado', 'propuesta', 'negociacion', 'ganado', 'perdido'] as const
 const COLUMNAS_LEAD =
-  'id, workspace_id, created_at, first_name, last_name, email, phone, message, inquiry_type, status, rating, next_contact_at, source_channel, origin_label, external_source, tags, extra, is_spam'
+  'id, workspace_id, created_at, first_name, last_name, email, phone, message, inquiry_type, status, lost_reason, rating, next_contact_at, source_channel, origin_label, external_source, tags, extra, is_spam'
 
 function texto(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data) }] }
@@ -43,6 +43,7 @@ function resumirLead(l: any, clientes: Map<string, string>) {
     email: l.email,
     telefono: l.phone,
     estado: l.status,
+    motivo_perdida: l.lost_reason ?? undefined,
     calificacion: l.rating,
     proximo_contacto: l.next_contact_at,
     canal: l.source_channel,
@@ -60,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.11.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.12.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -319,19 +320,28 @@ Deno.serve(
         server.registerTool(
           'cambiar_estado',
           {
-            description: 'Cambia la etapa de un lead (ej. de contactado a reunión). Deja una nota automática con el cambio.',
-            inputSchema: z.object({ id: z.string().uuid(), estado: z.enum(ESTADOS) }),
+            description:
+              'Cambia la etapa de un lead (ej. de contactado a reunión). Deja una nota automática con el cambio. Al pasarlo a perdido, preguntá el motivo y enviá motivo_perdida: sin_respuesta, no_ahora, precio, otra_agencia (todos recontactables), no_califica o cerro_no_contactar (no contactar). También sirve para cargar el motivo de un lead ya perdido.',
+            inputSchema: z.object({
+              id: z.string().uuid(),
+              estado: z.enum(ESTADOS),
+              motivo_perdida: z.enum(['sin_respuesta', 'no_ahora', 'precio', 'otra_agencia', 'no_califica', 'cerro_no_contactar']).optional(),
+            }),
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
           },
-          async ({ id, estado }) => {
+          async ({ id, estado, motivo_perdida }) => {
             const lead = await leadBasico(id)
             const etapas = await etapasDe(lead.workspace_id)
             if (!etapas.includes(estado)) throw new Error('Ese cliente no usa la etapa "' + estado + '". Etapas: ' + etapas.join(', '))
-            if (lead.status === estado) return texto({ id, estado, sin_cambios: true })
-            const { error } = await supabase.from('leads').update({ status: estado }).eq('id', id)
+            const motivo = estado === 'perdido' ? motivo_perdida : undefined
+            if (lead.status === estado && !motivo) return texto({ id, estado, sin_cambios: true })
+            const { error } = await supabase
+              .from('leads')
+              .update({ status: estado, ...(motivo ? { lost_reason: motivo } : {}) })
+              .eq('id', id)
             if (error) throw new Error(error.message)
-            await nota(id, lead.workspace_id, 'Estado: ' + lead.status + ' → ' + estado)
-            return texto({ id, estado_anterior: lead.status, estado })
+            await nota(id, lead.workspace_id, 'Estado: ' + lead.status + ' → ' + estado + (motivo ? ' (motivo: ' + motivo + ')' : ''))
+            return texto({ id, estado_anterior: lead.status, estado, motivo_perdida: motivo })
           }
         )
 
@@ -623,7 +633,7 @@ Deno.serve(
             annotations: { destructiveHint: true, openWorldHint: true },
           },
           async (a) => {
-            const { data: lead } = await supabase.from('leads').select('workspace_id, first_name, email').eq('id', a.lead_id).maybeSingle()
+            const { data: lead } = await supabase.from('leads').select('workspace_id, first_name, email, lost_reason').eq('id', a.lead_id).maybeSingle()
             if (!lead) throw new Error('No encontré ese lead (o no tenés acceso).')
             if (!lead.email) throw new Error('El lead no tiene email.')
             const { data: r } = await supabase.from('resources').select('*').eq('id', a.recurso_id).eq('workspace_id', lead.workspace_id).maybeSingle()
@@ -632,7 +642,8 @@ Deno.serve(
             const asunto = fill(a.asunto || r.email_subject || r.title)
             const mensaje = fill(a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`)
             if (!a.confirmado) {
-              return texto({ enviado: false, vista_previa: { para: lead.email, asunto, mensaje, recurso: r.title }, siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.' })
+              const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) ? 'ATENCIÓN: este lead está marcado como "no contactar".' : undefined
+              return texto({ enviado: false, aviso, vista_previa: { para: lead.email, asunto, mensaje, recurso: r.title }, siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.' })
             }
             const { error } = await supabase.functions.invoke('send-lead-email', {
               body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje },

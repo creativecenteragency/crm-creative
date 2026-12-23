@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Lead, LeadRating, LeadStatus } from '../types/database'
+import LostReasonField from './LostReasonField'
 import { RATING_LABELS, STATUS_LABELS, useDeleteLead, useUpdateLead } from '../hooks/useLeads'
 import { useAuth } from '../context/AuthContext'
 import { useEmailTemplates } from '../hooks/useEmailTemplates'
@@ -41,11 +42,13 @@ export default function LeadDrawer({
   const ratings: LeadRating[] = ['bueno', 'regular', 'malo']
 
   const [status, setStatus] = useState<LeadStatus>(lead.status)
+  const [lost, setLost] = useState(lead.lost_reason ?? null)
   const [rating, setRating] = useState<LeadRating | null>(lead.rating)
   const [isSpam, setIsSpam] = useState(lead.is_spam)
   const [nextContactAt, setNextContactAt] = useState<string | null>(lead.next_contact_at?.slice(0, 10) ?? null)
   const [baseline, setBaseline] = useState({
     status: lead.status,
+    lost: lead.lost_reason ?? null,
     rating: lead.rating,
     is_spam: lead.is_spam,
     next_contact_at: lead.next_contact_at?.slice(0, 10) ?? null,
@@ -73,11 +76,13 @@ export default function LeadDrawer({
   // así que llevamos el estado de edición acá y lo reseteamos si se abre otro lead.
   useEffect(() => {
     setStatus(lead.status)
+    setLost(lead.lost_reason ?? null)
     setRating(lead.rating)
     setIsSpam(lead.is_spam)
     setNextContactAt(lead.next_contact_at?.slice(0, 10) ?? null)
     setBaseline({
       status: lead.status,
+      lost: lead.lost_reason ?? null,
       rating: lead.rating,
       is_spam: lead.is_spam,
       next_contact_at: lead.next_contact_at?.slice(0, 10) ?? null,
@@ -93,13 +98,14 @@ export default function LeadDrawer({
 
   const dirty =
     status !== baseline.status ||
+    (status === 'perdido' && lost !== baseline.lost) ||
     rating !== baseline.rating ||
     isSpam !== baseline.is_spam ||
     nextContactAt !== baseline.next_contact_at
 
   async function handleSave() {
-    await updateLead.mutateAsync({ id: lead.id, changes: { status, rating, is_spam: isSpam, next_contact_at: nextContactAt } })
-    setBaseline({ status, rating, is_spam: isSpam, next_contact_at: nextContactAt })
+    await updateLead.mutateAsync({ id: lead.id, changes: { status, lost_reason: status === 'perdido' ? lost : null, rating, is_spam: isSpam, next_contact_at: nextContactAt } })
+    setBaseline({ status, lost, rating, is_spam: isSpam, next_contact_at: nextContactAt })
     setJustSaved(true)
   }
 
@@ -209,6 +215,8 @@ export default function LeadDrawer({
             ))}
           </select>
         </div>
+
+        {status === 'perdido' && <LostReasonField value={lost} onChange={setLost} />}
 
         <div className="space-y-1">
           <label className="block text-xs font-medium text-slate-500">Calificación</label>

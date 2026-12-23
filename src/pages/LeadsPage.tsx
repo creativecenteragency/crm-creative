@@ -23,6 +23,9 @@ import NewLeadModal from '../components/NewLeadModal'
 import { STAGE_RANK, stagesFor } from '../lib/stages'
 import { normalizeOriginFilter, originOf } from '../lib/origin'
 import { RatingBadge, StatusBadge } from '../components/LeadBadges'
+import { RecontactBadge } from '../components/LostReasonField'
+import { LOST_REASONS, lostReason } from '../lib/lostReasons'
+import type { LostReason } from '../types/database'
 import LeadCard from '../components/LeadCard'
 import LeadDrawer from '../components/LeadDrawer'
 import QualityScore from '../components/QualityScore'
@@ -91,6 +94,7 @@ const DEFAULT_VIEW: LeadsView = {
   rating: 'all',
   origin: 'all',
   validity: 'all',
+  recontact: 'all',
   tags: [],
   showSpam: false,
   hideDuplicates: true,
@@ -199,7 +203,12 @@ const CORE_COLUMNS: ColumnDef[] = [
     key: 'status',
     label: 'Estado',
     sortKey: 'status',
-    render: (lead) => <StatusBadge status={lead.status} />,
+    render: (lead) => (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <StatusBadge status={lead.status} />
+        {lead.status === 'perdido' && <RecontactBadge reason={lead.lost_reason} />}
+      </span>
+    ),
   },
   {
     key: 'rating',
@@ -258,10 +267,12 @@ export default function LeadsPage() {
   function patchView(patch: Partial<LeadsView>) {
     setView((v) => ({ ...v, ...patch }))
   }
+  const recontactFilter = view.recontact ?? 'all'
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<Lead | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkStatus, setBulkStatus] = useState<LeadStatus>('nuevo')
+  const [bulkReason, setBulkReason] = useState<LostReason | ''>('')
   const [bulkRating, setBulkRating] = useState<LeadRating>('bueno')
   const [bulkTemplateSlot, setBulkTemplateSlot] = useState<number | null>(null)
   const [bulkEmailState, setBulkEmailState] = useState<'idle' | 'sending'>('idle')
@@ -471,6 +482,11 @@ export default function LeadsPage() {
         if (validityFilter === 'counts' && !counts) return false
         if (validityFilter === 'excluded' && counts) return false
       }
+      if (recontactFilter !== 'all') {
+        if (lead.status !== 'perdido') return false
+        const r = lostReason(lead.lost_reason)
+        if (recontactFilter === 'sin_motivo' ? r : !r || r.recontact !== (recontactFilter === 'si')) return false
+      }
       if (hideDuplicates && duplicateIds.has(lead.id)) return false
       if (search) {
         const haystack = `${lead.first_name ?? ''} ${lead.last_name ?? ''} ${lead.email ?? ''} ${lead.phone ?? ''} ${lead.inquiry_type ?? ''} ${lead.extra?.company ?? ''} ${lead.source_channel ?? ''} ${lead.utm_campaign ?? ''} ${lead.utm_source ?? ''} ${lead.referrer ?? ''}`.toLowerCase()
@@ -487,13 +503,13 @@ export default function LeadsPage() {
       if (av > bv) return 1 * dir
       return 0
     })
-  }, [leads, statusFilter, ratingFilter, originFilter, tagFilter, validityFilter, validTags, search, showSpam, hideDuplicates, duplicateIds, sort])
+  }, [leads, statusFilter, recontactFilter, ratingFilter, originFilter, tagFilter, validityFilter, validTags, search, showSpam, hideDuplicates, duplicateIds, sort])
 
   // Si cambian los filtros, el orden o el tamaño de página, volvemos a la página 1
   // para no quedar mostrando una página vacía por accidente.
   useEffect(() => {
     setPage(1)
-  }, [statusFilter, ratingFilter, originFilter, tagFilter, validityFilter, search, showSpam, hideDuplicates, sort, pageSize])
+  }, [statusFilter, recontactFilter, ratingFilter, originFilter, tagFilter, validityFilter, search, showSpam, hideDuplicates, sort, pageSize])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -522,7 +538,7 @@ export default function LeadsPage() {
     })
   }
 
-  async function applyBulk(changes: Partial<Pick<Lead, 'status' | 'rating' | 'is_spam'>>) {
+  async function applyBulk(changes: Partial<Pick<Lead, 'status' | 'rating' | 'is_spam' | 'lost_reason'>>) {
     await bulkUpdate.mutateAsync({ ids: [...selectedIds], changes })
     setSelectedIds(new Set())
   }
@@ -738,7 +754,21 @@ export default function LeadsPage() {
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-brand-orange bg-brand-cream px-4 py-2.5 text-sm">
           <span className="font-medium text-brand-carbon">{selectedIds.size} seleccionados</span>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {bulkStatus === 'perdido' && (
+              <select
+                value={bulkReason}
+                onChange={(e) => setBulkReason(e.target.value as LostReason | '')}
+                className="order-1 rounded-md border border-brand-line px-2 py-1 text-sm"
+              >
+                <option value="">Motivo de pérdida…</option>
+                {LOST_REASONS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={bulkStatus}
               onChange={(e) => setBulkStatus(e.target.value as LeadStatus)}
@@ -751,7 +781,9 @@ export default function LeadsPage() {
               ))}
             </select>
             <button
-              onClick={() => applyBulk({ status: bulkStatus })}
+              onClick={() =>
+                applyBulk({ status: bulkStatus, ...(bulkStatus === 'perdido' && bulkReason ? { lost_reason: bulkReason } : {}) })
+              }
               disabled={bulkUpdate.isPending}
               className="rounded-md border border-brand-line px-3 py-1 text-sm hover:bg-white disabled:opacity-50"
             >

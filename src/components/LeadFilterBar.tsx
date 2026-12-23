@@ -20,6 +20,8 @@ const RATING_DOT: Record<string, string> = {
   malo: 'bg-red-500',
 }
 
+const RECONTACT_LABELS: Record<string, string> = { si: 'Recontactables', no: 'No contactar', sin_motivo: 'Sin motivo' }
+
 const PAGE_SIZES = [10, 25, 50, 100]
 
 const VALIDITY_LABELS: Record<string, string> = { counts: 'Cuentan en métricas', excluded: 'No cuentan en métricas' }
@@ -153,6 +155,7 @@ export default function LeadFilterBar({
   // Resumen de lo que está filtrado, visible aunque el panel esté cerrado.
   const active: string[] = []
   if (view.status !== 'all') active.push(STATUS_LABELS[view.status])
+  if (view.recontact && view.recontact !== 'all') active.push(RECONTACT_LABELS[view.recontact])
   if (view.rating !== 'all') active.push(RATING_LABELS[view.rating])
   if (view.origin !== 'all') active.push(normalizeOriginFilter(view.origin))
   if (showValidity && view.validity !== 'all') active.push(VALIDITY_LABELS[view.validity])
@@ -234,6 +237,17 @@ export default function LeadFilterBar({
             {stages.map((s) => (
               <Chip key={s} active={view.status === s} dot={STATUS_DOT[s]} onClick={() => onChange({ status: s })}>
                 {STATUS_LABELS[s]}
+              </Chip>
+            ))}
+          </Group>
+
+          <Group label="Perdidos">
+            <Chip active={(view.recontact ?? 'all') === 'all'} onClick={() => onChange({ recontact: 'all' })}>
+              Sin filtrar
+            </Chip>
+            {(['si', 'no', 'sin_motivo'] as const).map((v) => (
+              <Chip key={v} active={view.recontact === v} onClick={() => onChange({ recontact: v, status: 'all' })}>
+                {RECONTACT_LABELS[v]}
               </Chip>
             ))}
           </Group>
