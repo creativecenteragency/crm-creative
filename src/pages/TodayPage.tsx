@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { STATUS_LABELS, useLeads, useUpdateLead } from '../hooks/useLeads'
 import { useWorkspace } from '../hooks/useAdmin'
@@ -10,6 +11,7 @@ import { StatusBadge } from '../components/LeadBadges'
 import LeadDrawer from '../components/LeadDrawer'
 import WhatsAppButton from '../components/WhatsAppButton'
 import OpportunitiesDue from '../components/OpportunitiesDue'
+import OpenedNoReply from '../components/OpenedNoReply'
 import PendingCalls from '../components/PendingCalls'
 import { useOpportunities } from '../hooks/useClients'
 import { dueOpportunities } from '../lib/opportunities'
@@ -101,6 +103,7 @@ export default function TodayPage() {
   const updateLead = useUpdateLead(workspaceId)
   const [selected, setSelected] = useState<Lead | null>(null)
   const [snoozeFor, setSnoozeFor] = useState<string | null>(null)
+  const queryClient = useQueryClient()
 
   const today = localDate()
   const { data: opps = [] } = useOpportunities(workspaceId!)
@@ -236,6 +239,7 @@ export default function TodayPage() {
             )}
             {due.length > 12 && <p className="border-t border-brand-line px-4 py-2 text-xs text-slate-400">Y {due.length - 12} más en Seguimientos.</p>}
           </Panel>
+          {workspace?.crm_mode === 'advanced' && workspaceId && <OpenedNoReply workspaceId={workspaceId} onSelect={setSelected} />}
           {workspace?.crm_mode === 'advanced' && workspaceId && <OpportunitiesDue workspaceId={workspaceId} />}
         </div>
 
@@ -289,7 +293,14 @@ export default function TodayPage() {
         </div>
       </div>
 
-      {selected && <LeadDrawer lead={selected} onClose={() => setSelected(null)} />}
+      {selected && <LeadDrawer
+          lead={selected}
+          onClose={() => {
+            setSelected(null)
+            // Puede haberse registrado un contacto desde la ficha.
+            queryClient.invalidateQueries({ queryKey: ['opened-no-reply', workspaceId] })
+          }}
+        />}
     </div>
   )
 }
