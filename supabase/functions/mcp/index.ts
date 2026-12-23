@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.18.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.19.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -628,6 +628,11 @@ Deno.serve(
               recurso_id: z.string().uuid(),
               asunto: z.string().max(200).optional(),
               mensaje: z.string().max(4000).optional().describe('Texto del email; admite variables como {nombre} o {empresa|tu negocio}. El botón al recurso se agrega solo.'),
+              contenido_html: z
+                .string()
+                .max(20000)
+                .optional()
+                .describe('Opcional. Cuerpo en HTML simple con estilos inline (negritas, enlaces, colores, tamaños, espaciados), igual que en preparar_campana: sin html/head/body; encabezado, botón y firma los agrega el CRM. Si se envía, reemplaza a mensaje. Admite las mismas variables.'),
               texto_boton: z.string().max(60).optional().describe('Texto del botón del recurso. Por defecto "Ver <título>".'),
               contenido_post_recurso_html: z.string().max(20000).optional().describe('Opcional. HTML simple que va después del botón del recurso y antes de la firma. Admite las mismas variables.'),
               confirmado: z.boolean().default(false),
@@ -643,18 +648,18 @@ Deno.serve(
             const asunto = a.asunto || r.email_subject || r.title
             const mensaje = a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`
             if (!a.confirmado) {
-              const vista = await enviarCampana({ workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton, preview: true })
+              const vista = await enviarCampana({ workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, content_html: a.contenido_html, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton, preview: true })
               const aviso = ['no_califica', 'cerro_no_contactar'].includes(lead.lost_reason) || lead.unsubscribed_at ? 'ATENCIÓN: este lead está marcado como "no contactar" o se dio de baja.' : undefined
               return texto({
                 enviado: false,
                 aviso,
-                vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, recurso: r.title, texto_boton: vista.button_label, contenido_post_recurso: vista.post_content || null },
+                vista_previa: { para: vista.to, asunto: vista.subject, mensaje: vista.content, contenido_html: vista.content_html, recurso: r.title, texto_boton: vista.button_label, contenido_post_recurso: vista.post_content || null },
                 variables_sin_dato: vista.missing,
                 siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.',
               })
             }
             const { error } = await supabase.functions.invoke('send-lead-email', {
-              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton },
+              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje, content_html: a.contenido_html, post_html: a.contenido_post_recurso_html, button_label: a.texto_boton },
             })
             if (error) {
               const detalle = await (error as any).context?.text?.().catch(() => '')

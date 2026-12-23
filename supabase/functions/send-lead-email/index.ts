@@ -409,7 +409,7 @@ Deno.serve(async (req) => {
   const token = authHeader.replace('Bearer ', '')
   if (!token) return json({ error: 'missing_auth' }, 401)
 
-  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html, button_label } = await req.json().catch(() => ({}))
+  const { workspace_id, emails, resource_id, lead_id, subject, message, campaign_id, test, preview, draft, post_html, button_label, content_html } = await req.json().catch(() => ({}))
   const isResource = Boolean(resource_id && lead_id && !campaign_id && !draft)
   if (!workspace_id || (!isResource && !campaign_id && !draft && (!Array.isArray(emails) || emails.length === 0))) {
     return json({ error: 'missing_fields' }, 400)
@@ -450,7 +450,14 @@ Deno.serve(async (req) => {
     const vars = leadVars(lead)
     const fill = (t: string) => personalize(t, vars, missing, false)
     const finalSubject = fill(String(subject || resource.email_subject || resource.title))
-    const body = fill(String(message || resource.email_body || `Hola {nombre}, te comparto ${resource.title}.`))
+    // content_html (mismo procesamiento que una campaña) reemplaza al mensaje en texto plano.
+    const rich = String(content_html ?? '').trim()
+    const markup = !rich || /<\/?[a-z][^>]*>/i.test(rich)
+      ? rich
+      : escapeHtml(rich).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('')
+    const richHtml = rich ? personalize(markup, vars, missing, true) : ''
+    const body = rich ? stripHtml(richHtml) : fill(String(message || resource.email_body || `Hola {nombre}, te comparto ${resource.title}.`))
+    const mainHtml = richHtml || body.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
 
     const post = postBlock(post_html, vars, missing)
     const label = buttonText(button_label, resource.title, vars, missing)
@@ -458,7 +465,7 @@ Deno.serve(async (req) => {
     // El nombre vacío se tolera en un envío individual; el resto no.
     missing.delete('nombre')
     missing.delete('primer_nombre')
-    if (preview) return json({ to: lead.email, subject: finalSubject, content: body, post_content: post.text, button_label: label, missing: [...missing] })
+    if (preview) return json({ to: lead.email, subject: finalSubject, content: body, content_html: mainHtml, post_content: post.text, button_label: label, missing: [...missing] })
     if (missing.size) return json({ error: 'missing_variables', detail: Object.fromEntries([...missing].map((m) => [m, 1])) }, 400)
 
     const { data: send, error: sendError } = await admin
@@ -469,7 +476,7 @@ Deno.serve(async (req) => {
     if (sendError) return json({ error: sendError.message }, 500)
     const link = `${APP_URL}/r/${send.token}`
     const html = wrapBrandedEmail(
-      body.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('') +
+      mainHtml +
         emailButton(link, label, accentColor(brand?.secondary_color, brand?.primary_color)) +
         post.html,
       brand,
