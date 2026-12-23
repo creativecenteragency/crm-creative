@@ -3,10 +3,18 @@ import { Navigate, useParams } from 'react-router-dom'
 import { useUpdateWorkspaceBranding, useWorkspaceBranding } from '../hooks/useWorkspaceBranding'
 import { useMyWorkspaceRole, useWorkspace } from '../hooks/useAdmin'
 import { wrapBrandedEmail } from '../lib/emailTemplate'
+import { uploadImage } from '../lib/uploadImage'
+import { useSenders } from '../hooks/useSenders'
+import { useAuth } from '../context/AuthContext'
+import SenderForm from '../components/SenderForm'
 
-// Límite generoso para un logo de menú/email, pero que evite que alguien
-// suba una foto de varios MB sin comprimir (se guarda como data URL en la fila).
-const MAX_LOGO_BYTES = 800 * 1024
+const EXTRA = { brand_name: '', website: '', contact_email: '', secondary_color: '', about: '', services: '' }
+const EXTRA_FIELDS = [
+  ['brand_name', 'Nombre comercial', ''],
+  ['website', 'Sitio web', 'https://…'],
+  ['contact_email', 'Email de contacto', ''],
+  ['secondary_color', 'Color secundario (botones y destacados)', '#000000'],
+] as const
 
 export default function BrandSettingsPage() {
   const { workspaceId } = useParams()
@@ -23,12 +31,24 @@ export default function BrandSettingsPage() {
   const [signatureRole, setSignatureRole] = useState('')
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [extra, setExtra] = useState(EXTRA)
+  const { session } = useAuth()
+  const user = session?.user
+  const { data: senders } = useSenders(workspaceId)
 
   useEffect(() => {
     setLogoUrl(branding?.logo_url ?? '')
     setPrimaryColor(branding?.primary_color ?? '#EA6A2A')
     setSignatureName(branding?.signature_name ?? '')
     setSignatureRole(branding?.signature_role ?? '')
+    setExtra({
+      brand_name: branding?.brand_name ?? '',
+      website: branding?.website ?? '',
+      contact_email: branding?.contact_email ?? '',
+      secondary_color: branding?.secondary_color ?? '',
+      about: branding?.about ?? '',
+      services: branding?.services ?? '',
+    })
     setSaved(false)
   }, [branding])
 
@@ -36,27 +56,20 @@ export default function BrandSettingsPage() {
   if (!workspaceId) return null
   if (role !== 'admin') return <Navigate to={`/w/${workspaceId}/leads`} replace />
 
-  function handleLogoFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleLogoFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = '' // permite volver a elegir el mismo archivo si hace falta
     if (!file) return
     setLogoError(null)
-    if (!file.type.startsWith('image/')) {
-      setLogoError('Elegí un archivo de imagen (PNG, JPG o SVG).')
-      return
-    }
-    if (file.size > MAX_LOGO_BYTES) {
-      setLogoError('La imagen pesa demasiado (máx. 800 KB). Achicala o exportá una versión más liviana.')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      setLogoUrl(reader.result as string)
+    try {
+      setLogoUrl(await uploadImage(workspaceId!, file))
       setSaved(false)
+    } catch (err) {
+      setLogoError((err as Error).message)
     }
-    reader.onerror = () => setLogoError('No se pudo leer el archivo.')
-    reader.readAsDataURL(file)
   }
+
+  const extraValues = Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, v.trim() || null])) as Record<keyof typeof EXTRA, string | null>
 
   async function handleSave() {
     setSaving(true)
@@ -65,6 +78,7 @@ export default function BrandSettingsPage() {
       primary_color: primaryColor,
       signature_name: signatureName || null,
       signature_role: signatureRole || null,
+      ...extraValues,
     })
     setSaving(false)
     setSaved(true)
@@ -72,8 +86,9 @@ export default function BrandSettingsPage() {
 
   const previewHtml = wrapBrandedEmail(
     '<p>Hola Juan,</p><p>Así se va a ver el encabezado y la firma en los emails que mandes desde el CRM.</p>',
-    { logo_url: logoUrl || null, primary_color: primaryColor, signature_name: signatureName || null, signature_role: signatureRole || null },
-    workspace?.name ?? ''
+    { ...extraValues, logo_url: logoUrl || null, primary_color: primaryColor, signature_name: signatureName || null, signature_role: signatureRole || null },
+    workspace?.name ?? '',
+    senders?.find((s) => s.user_id === user?.id)
   )
 
   return (
@@ -124,7 +139,7 @@ export default function BrandSettingsPage() {
         </div>
 
         <div className="space-y-1">
-          <label className="block text-xs font-medium text-slate-500">Color institucional</label>
+          <label className="block text-xs font-medium text-slate-500">Color principal (encabezado)</label>
           <div className="flex items-center gap-2">
             <input
               type="color"
@@ -148,31 +163,41 @@ export default function BrandSettingsPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-slate-500">Firma — nombre</label>
-            <input
-              value={signatureName}
-              onChange={(e) => {
-                setSignatureName(e.target.value)
-                setSaved(false)
-              }}
-              placeholder="Ej: María Gómez"
-              className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-slate-500">Firma — cargo / equipo</label>
-            <input
-              value={signatureRole}
-              onChange={(e) => {
-                setSignatureRole(e.target.value)
-                setSaved(false)
-              }}
-              placeholder="Ej: Atención al cliente"
-              className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
-            />
-          </div>
+          {EXTRA_FIELDS.map(([key, label, placeholder]) => (
+            <label key={key} className="space-y-1 text-xs font-medium text-slate-500">
+              {label}
+              <input
+                value={extra[key]}
+                placeholder={placeholder}
+                onChange={(e) => {
+                  setExtra((v) => ({ ...v, [key]: e.target.value }))
+                  setSaved(false)
+                }}
+                className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
+              />
+            </label>
+          ))}
         </div>
+
+        {(
+          [
+            ['about', 'Descripción breve de la agencia (sale al pie de los emails)'],
+            ['services', 'Descripción de servicios (contexto para ChatGPT)'],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="block space-y-1 text-xs font-medium text-slate-500">
+            {label}
+            <textarea
+              value={extra[key]}
+              rows={3}
+              onChange={(e) => {
+                setExtra((v) => ({ ...v, [key]: e.target.value }))
+                setSaved(false)
+              }}
+              className="w-full rounded-md border border-brand-line px-3 py-2 text-sm"
+            />
+          </label>
+        ))}
 
         <div className="flex items-center gap-3 pt-2">
           <button
@@ -185,6 +210,8 @@ export default function BrandSettingsPage() {
           {saved && !saving && <span className="text-xs text-green-600">Guardado ✓</span>}
         </div>
       </section>
+
+      <SenderForm workspaceId={workspaceId} />
 
       <section className="space-y-2">
         <p className="text-xs text-slate-400">Vista previa de un email con estos ajustes:</p>

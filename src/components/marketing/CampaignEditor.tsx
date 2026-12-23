@@ -5,7 +5,9 @@ import { useAudience, useMarketingTags } from '../../hooks/useMarketing'
 import { useResources } from '../../hooks/useResources'
 import { useWorkspaceBranding } from '../../hooks/useWorkspaceBranding'
 import { useWorkspace } from '../../hooks/useAdmin'
-import { accentColor, ensureHtml, wrapBrandedEmail } from '../../lib/emailTemplate'
+import { accentColor, emailButton, ensureHtml, wrapBrandedEmail } from '../../lib/emailTemplate'
+import { useSenders } from '../../hooks/useSenders'
+import { useAuth } from '../../context/AuthContext'
 import type { AudienceFilter, Campaign } from '../../types/database'
 import AudiencePicker from './AudiencePicker'
 
@@ -27,6 +29,10 @@ export default function CampaignEditor({
   const { data: resources = [] } = useResources(workspaceId)
   const { data: branding } = useWorkspaceBranding(workspaceId)
   const { data: workspace } = useWorkspace(workspaceId)
+  const { data: senders = [] } = useSenders(workspaceId)
+  const { session } = useAuth()
+  const user = session?.user
+  const [senderId, setSenderId] = useState(campaign?.sender_id ?? user?.id ?? '')
   const [id, setId] = useState(campaign?.id)
   const [name, setName] = useState(campaign?.name ?? '')
   const [resourceId, setResourceId] = useState(campaign?.resource_id ?? '')
@@ -38,13 +44,13 @@ export default function CampaignEditor({
   const { data: people = [] } = useAudience(workspaceId, { ...filter, resource_id: resourceId || undefined })
   const resource = resources.find((r) => r.id === resourceId)
 
-  const button = resource
-    ? `<p style="margin:24px 0"><span style="display:inline-block;background:${accentColor(branding?.primary_color)};color:#fff;padding:11px 20px;border-radius:8px;font-weight:600">Ver ${resource.title.replace(/</g, '&lt;')}</span></p>`
-    : ''
+  const button = resource ? emailButton('#', resource.title, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
   const preview = wrapBrandedEmail(
-    ensureHtml(body).replace(/\{nombre\}/gi, 'Ana') + button + '<p style="font-size:12px;color:#999">¿No querés recibir más estos correos? Darme de baja</p>',
+    ensureHtml(body).replace(/\{nombre\}/gi, 'Ana') + button,
     branding,
-    workspace?.name ?? ''
+    workspace?.name ?? '',
+    senders.find((s) => s.user_id === senderId),
+    '#'
   )
 
   function pickResource(value: string) {
@@ -68,6 +74,7 @@ export default function CampaignEditor({
       subject: subject.trim(),
       body_html: ensureHtml(body),
       filter,
+      sender_id: senderId || null,
     }
     const { data, error } = id
       ? await supabase.from('campaigns').update(values).eq('id', id).select('id').single()
@@ -119,6 +126,14 @@ export default function CampaignEditor({
             {resources.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.title}
+              </option>
+            ))}
+          </select>
+          <select value={senderId} onChange={(e) => setSenderId(e.target.value)} className={inputCls} aria-label="Remitente">
+            {!senders.some((s) => s.user_id === senderId) && <option value={senderId}>Firma del workspace</option>}
+            {senders.map((s) => (
+              <option key={s.user_id} value={s.user_id}>
+                Firma: {s.full_name}
               </option>
             ))}
           </select>

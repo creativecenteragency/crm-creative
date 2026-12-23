@@ -78,6 +78,24 @@ export type WorkspaceBranding = {
   primary_color: string
   signature_name: string | null
   signature_role: string | null
+  brand_name?: string | null
+  secondary_color?: string | null
+  website?: string | null
+  about?: string | null
+  services?: string | null
+  contact_email?: string | null
+  updated_at: string
+}
+
+export type SenderProfile = {
+  workspace_id: string
+  user_id: string
+  full_name: string
+  role_title: string | null
+  photo_url: string | null
+  email: string | null
+  phone: string | null
+  signature_text: string | null
   updated_at: string
 }
 
@@ -298,6 +316,7 @@ export type Campaign = {
   filter: AudienceFilter
   status: 'borrador' | 'enviando' | 'enviada'
   source: string
+  sender_id?: string | null
   created_at: string
   sent_at: string | null
 }
@@ -478,6 +497,12 @@ export type Database = {
         Row: SentFile
         Insert: Partial<SentFile> & { workspace_id: string; title: string }
         Update: Partial<SentFile>
+        Relationships: []
+      }
+      sender_profiles: {
+        Row: SenderProfile
+        Insert: Partial<SenderProfile> & { workspace_id: string; user_id: string; full_name: string }
+        Update: Partial<SenderProfile>
         Relationships: []
       }
       marketing_tags: {

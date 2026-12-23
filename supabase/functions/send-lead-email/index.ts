@@ -33,63 +33,119 @@ function escapeHtml(t: string): string {
   return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-// Copia de wrapBrandedEmail (src/lib/emailTemplate.ts): mantener iguales.
-type WorkspaceBranding = { logo_url: string | null; primary_color: string | null; signature_name: string | null; signature_role: string | null }
+// Copia de la plantilla de src/lib/emailTemplate.ts: mantener iguales.
+// Un color de marca muy claro (ej. blanco) no sirve para botones ni texto sobre blanco.
+function accentColor(...colors: (string | null | undefined)[]): string {
+  for (const color of colors) {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? '')
+    if (!m) continue
+    const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16))
+    if (0.299 * r + 0.587 * g + 0.114 * b <= 200) return color!
+  }
+  return '#f98105'
+}
 
-// Layout compartido por todos los emails que salen del CRM (leads, digests,
-// avisos de cuenta). Usa tablas en vez de flex/grid porque Outlook de escritorio
-// solo renderiza bien ese modelo — es la forma estándar de maquetar HTML de
-// email. Colores fijos en vez de las variables de Tailwind porque los clientes
-// de correo no leen hojas de estilo externas ni custom properties.
+type EmailBrand = {
+  brand_name?: string | null
+  logo_url?: string | null
+  primary_color?: string | null
+  secondary_color?: string | null
+  website?: string | null
+  about?: string | null
+  contact_email?: string | null
+  signature_name?: string | null
+  signature_role?: string | null
+}
+
+type EmailSender = {
+  full_name: string
+  role_title?: string | null
+  photo_url?: string | null
+  email?: string | null
+  phone?: string | null
+  signature_text?: string | null
+}
+
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+function esc(t: string): string {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+// Layout compartido por todos los emails que salen del CRM. Usa tablas en vez de flex/grid porque Outlook
+// de escritorio solo renderiza bien ese modelo, y colores fijos porque el correo no lee hojas de estilo externas.
 function wrapBrandedEmail(
   bodyHtml: string,
-  branding: Pick<WorkspaceBranding, 'logo_url' | 'primary_color' | 'signature_name' | 'signature_role'> | null | undefined,
-  workspaceName: string
+  branding: EmailBrand | null | undefined,
+  workspaceName: string,
+  sender?: EmailSender | null,
+  unsubscribeUrl?: string
 ): string {
-  const color = branding?.primary_color || '#f98105'
-  const logoUrl = branding?.logo_url
-  const signatureName = branding?.signature_name
-  const signatureRole = branding?.signature_role
+  const header = branding?.primary_color || '#f98105'
+  const accent = accentColor(branding?.secondary_color, branding?.primary_color)
+  const brand = esc(branding?.brand_name || workspaceName)
+  const lightHeader = header !== accentColor(header)
+  const headerInner = branding?.logo_url
+    ? `<img src="${branding.logo_url}" alt="${brand}" style="display:inline-block; max-height:48px; max-width:220px; height:auto;" />`
+    : `<span style="color:${lightHeader ? '#151515' : '#ffffff'}; font-size:20px; font-weight:700; font-family:${FONT};">${brand}</span>`
 
-  const headerInner = logoUrl
-    ? `<img src="${logoUrl}" alt="${workspaceName}" style="display:block; max-height:44px; max-width:240px;" />`
-    : `<span style="color:${color === accentColor(color) ? '#ffffff' : '#151515'}; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
+  const name = sender?.full_name || branding?.signature_name
+  const role = sender ? sender.role_title : branding?.signature_role
+  const email = sender?.email || branding?.contact_email
+  const site = branding?.website
+  const contact = [
+    email ? `<a href="mailto:${esc(email)}" style="color:#7d7b78;">${esc(email)}</a>` : '',
+    sender?.phone ? esc(sender.phone) : '',
+    site ? `<a href="${esc(site)}" style="color:${accent};">${esc(site.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const photo = sender?.photo_url
+    ? `<td width="72" valign="top" style="padding-right:14px;"><img src="${esc(sender.photo_url)}" alt="" width="58" height="58" style="display:block; width:58px; height:58px; border-radius:29px; object-fit:cover;" /></td>`
+    : ''
+  const signatureBlock = name
+    ? `<tr><td style="padding:0 32px 28px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #eeece8;"><tr>
+        <td style="padding-top:16px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr>${photo}
+          <td valign="top" style="font-size:14px; line-height:1.55; color:#151515; font-family:${FONT};">
+            <strong>${esc(name)}</strong><br/>
+            <span style="color:#7d7b78;">${role ? `${esc(role)} · ` : ''}${brand}</span><br/>
+            ${contact ? `<span style="font-size:13px; color:#7d7b78;">${contact}</span>` : ''}
+            ${sender?.signature_text ? `<br/><span style="font-size:13px; color:#7d7b78;">${esc(sender.signature_text).replace(/\n/g, '<br/>')}</span>` : ''}
+          </td>
+        </tr></table></td>
+      </tr></table>
+    </td></tr>`
+    : ''
 
-  const signatureBlock =
-    signatureName || signatureRole
-      ? `<tr><td style="padding:0 32px 28px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-top:1px solid #eeece8; padding-top:16px;">
-            <p style="margin:0; font-size:14px; line-height:1.6; color:#151515; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-              ${signatureName ? `<strong>${signatureName}</strong><br/>` : ''}
-              ${signatureRole ? `<span style="color:#7d7b78;">${signatureRole}</span><br/>` : ''}
-              <span style="color:${accentColor(color)}; font-weight:600;">${workspaceName}</span>
-            </p>
-          </td></tr></table>
-        </td></tr>`
-      : ''
+  const about = branding?.about
+    ? `<p style="margin:0 0 4px; font-size:12px; font-weight:700; color:#151515; font-family:${FONT};">Sobre ${brand}</p>
+      <p style="margin:0; font-size:12px; line-height:1.6; color:#7d7b78; font-family:${FONT};">${esc(branding.about).replace(/\n/g, '<br/>')}</p>`
+    : `<p style="margin:0; font-size:12px; color:#7d7b78; font-family:${FONT};">Enviado por ${brand}</p>`
+  const unsubscribe = unsubscribeUrl
+    ? `<p style="margin:12px 0 0; font-size:12px; color:#999999; font-family:${FONT};">¿No querés recibir más estos correos? <a href="${unsubscribeUrl}" style="color:#999999;">Darme de baja</a></p>`
+    : ''
 
   return `<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${workspaceName}</title>
+<title>${brand}</title>
 </head>
 <body style="margin:0; padding:0; background:#f4f1ec;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ec;">
 <tr><td align="center" style="padding:32px 16px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px; background:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #eeece8;">
-    <tr><td style="background:${color}; padding:28px 32px; text-align:center;">
+    <tr><td style="background:${header}; padding:26px 32px; text-align:center;${lightHeader ? ' border-bottom:3px solid ' + accent + ';' : ''}">
       ${headerInner}
     </td></tr>
-    <tr><td style="padding:32px 32px 28px; color:#151515; font-size:15px; line-height:1.65; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <tr><td style="padding:32px 32px 24px; color:#151515; font-size:15px; line-height:1.65; font-family:${FONT};">
       ${bodyHtml}
     </td></tr>
     ${signatureBlock}
-    <tr><td style="padding:18px 32px; background:#f4f1ec; border-top:1px solid #eeece8; text-align:center;">
-      <p style="margin:0; font-size:12px; color:#7d7b78; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-        Enviado por ${workspaceName} — gestionado con el CRM de <span style="color:#151515; font-weight:600;">Creative Center</span>
-      </p>
+    <tr><td style="padding:18px 32px; background:#f4f1ec; border-top:1px solid #eeece8;">
+      ${about}${unsubscribe}
     </td></tr>
   </table>
 </td></tr>
@@ -98,12 +154,31 @@ function wrapBrandedEmail(
 </html>`
 }
 
-// Un color de marca muy claro (ej. blanco) no sirve para botones ni texto sobre blanco.
-function accentColor(color: string | null | undefined): string {
-  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? '')
-  if (!m) return '#f98105'
-  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16))
-  return 0.299 * r + 0.587 * g + 0.114 * b > 200 ? '#f98105' : color!
+function emailButton(url: string, label: string, color: string): string {
+  return `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${color};color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${esc(label)}</a></p>`
+}
+
+// Las imágenes guardadas dentro de la base (data:) no se ven en Gmail: se pasan a un archivo con link público.
+// deno-lint-ignore no-explicit-any
+async function loadBrand(admin: any, workspaceId: string) {
+  const { data: brand } = await admin.from('workspace_branding').select('*').eq('workspace_id', workspaceId).maybeSingle()
+  const m = /^data:(image\/(png|jpe?g|gif|webp));base64,(.+)$/s.exec(brand?.logo_url ?? '')
+  if (!m) return { brand, inlineLogo: null as string | null }
+  const inlineLogo = brand.logo_url as string
+  const path = `${workspaceId}/brand/${crypto.randomUUID()}.${m[2] === 'jpeg' ? 'jpg' : m[2]}`
+  const bytes = Uint8Array.from(atob(m[3]), (c) => c.charCodeAt(0))
+  const { error } = await admin.storage.from('resources').upload(path, bytes, { contentType: m[1] })
+  if (error) return { brand, inlineLogo: null }
+  brand.logo_url = admin.storage.from('resources').getPublicUrl(path).data.publicUrl
+  await admin.from('workspace_branding').update({ logo_url: brand.logo_url }).eq('workspace_id', workspaceId)
+  return { brand, inlineLogo }
+}
+
+// deno-lint-ignore no-explicit-any
+async function loadSender(admin: any, workspaceId: string, userId: string | null) {
+  if (!userId) return null
+  const { data } = await admin.from('sender_profiles').select('*').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle()
+  return data
 }
 
 // Envía una campaña en tandas. Con test=true manda una sola prueba al usuario, sin registrar nada.
@@ -111,19 +186,17 @@ function accentColor(color: string | null | undefined): string {
 async function sendCampaign(admin: any, o: any): Promise<Response> {
   const { data: c } = await admin.from('campaigns').select('*').eq('id', o.campaign_id).eq('workspace_id', o.workspace_id).maybeSingle()
   if (!c) return json({ error: 'not_found' }, 404)
-  const { data: branding } = await admin.from('workspace_branding').select('*').eq('workspace_id', o.workspace_id).maybeSingle()
+  const branding = o.brand
+  const sender = await loadSender(admin, o.workspace_id, c.sender_id ?? o.user.id)
   const { data: resource } = c.resource_id
     ? await admin.from('resources').select('*').eq('id', c.resource_id).maybeSingle()
     : { data: null }
 
   function compose(firstName: string, link: string | null, unsubscribeLink: string) {
     const fill = (t: string) => t.replace(/\{nombre\}/gi, firstName)
-    const button = link && resource
-      ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:${accentColor(branding?.primary_color)};color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${escapeHtml(resource.title)}</a></p>`
-      : ''
-    const footer = `<p style="margin-top:28px;font-size:12px;color:#999">¿No querés recibir más estos correos? <a href="${unsubscribeLink}" style="color:#999">Darme de baja</a></p>`
-    const inner = fill(c.body_html) + button + footer
-    return { subject: fill(c.subject), html: wrapBrandedEmail(inner, branding, o.workspaceName), text: stripHtml(fill(c.body_html)) + (link ? `\n\n${link}` : '') + `\n\nDarme de baja: ${unsubscribeLink}` }
+    const button = link && resource ? emailButton(link, resource.title, accentColor(branding?.secondary_color, branding?.primary_color)) : ''
+    const inner = fill(c.body_html) + button
+    return { subject: fill(c.subject), html: wrapBrandedEmail(inner, branding, o.workspaceName, sender, unsubscribeLink), text: stripHtml(fill(c.body_html)) + (link ? `\n\n${link}` : '') + `\n\nDarme de baja: ${unsubscribeLink}` }
   }
 
   async function deliver(to: string, mail: { subject: string; html: string; text: string }) {
@@ -246,7 +319,9 @@ Deno.serve(async (req) => {
   }
 
   const { data: ws } = await admin.from('workspaces').select('name, reply_to').eq('id', workspace_id).maybeSingle()
-  const from = FROM_EMAIL.includes('<') || !ws?.name ? FROM_EMAIL : `${ws.name.replace(/[<>",]/g, '')} <${FROM_EMAIL}>`
+  const { brand, inlineLogo } = await loadBrand(admin, workspace_id)
+  const brandName: string = brand?.brand_name || ws?.name || ''
+  const from = FROM_EMAIL.includes('<') || !brandName ? FROM_EMAIL : `${brandName.replace(/[<>",]/g, '')} <${FROM_EMAIL}>`
   const replyTo = ws?.reply_to ? { reply_to: ws.reply_to } : {}
 
   // Envío de un recurso de la biblioteca a un lead, con link propio para saber si lo abrió.
@@ -267,10 +342,13 @@ Deno.serve(async (req) => {
       .single()
     if (sendError) return json({ error: sendError.message }, 500)
     const link = `${APP_URL}/r/${send.token}`
-    const html =
-      `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#222">` +
+    const html = wrapBrandedEmail(
       body.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('') +
-      `<p><a href="${link}" style="display:inline-block;background:#222;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Ver ${escapeHtml(resource.title)}</a></p></div>`
+        emailButton(link, resource.title, accentColor(brand?.secondary_color, brand?.primary_color)),
+      brand,
+      brandName,
+      await loadSender(admin, workspace_id, userData.user.id)
+    )
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -296,7 +374,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, sent: 1, to: lead.email, subject: finalSubject })
   }
 
-  if (campaign_id) return await sendCampaign(admin, { workspace_id, campaign_id, test: Boolean(test), user: userData.user, from, replyTo, workspaceName: ws?.name ?? '' })
+  if (campaign_id) return await sendCampaign(admin, { workspace_id, campaign_id, test: Boolean(test), user: userData.user, from, replyTo, workspaceName: brandName, brand })
 
   let sent = 0
   const errors: string[] = []
@@ -316,7 +394,7 @@ Deno.serve(async (req) => {
         ...replyTo,
         to: item.to,
         subject: item.subject,
-        html: item.html,
+        html: inlineLogo ? item.html.replaceAll(inlineLogo, brand.logo_url) : item.html,
         text: item.text || stripHtml(item.html),
       }),
     })

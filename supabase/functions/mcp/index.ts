@@ -61,7 +61,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.13.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.14.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -792,6 +792,49 @@ Deno.serve(
         )
 
         server.registerTool(
+          'ver_identidad_institucional',
+          {
+            description:
+              'Datos de marca de la agencia: nombre, logo, sitio, descripción, servicios, colores y email. La plantilla de email ya los aplica sola: no hay que escribirlos ni diseñar encabezado, firma o pie.',
+            inputSchema: z.object({ cliente: z.string().describe('Nombre del workspace, ej: Creative Center') }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const { data: b, error } = await supabase.from('workspace_branding').select('*').eq('workspace_id', ws).maybeSingle()
+            if (error) throw new Error(error.message)
+            return texto({
+              nombre_comercial: b?.brand_name,
+              logo: b?.logo_url?.startsWith('http') ? b.logo_url : b?.logo_url ? 'cargado' : null,
+              sitio_web: b?.website,
+              descripcion: b?.about,
+              servicios: b?.services,
+              color_principal: b?.primary_color,
+              color_secundario: b?.secondary_color,
+              email_contacto: b?.contact_email,
+            })
+          }
+        )
+
+        server.registerTool(
+          'ver_perfil_remitente',
+          {
+            description: 'Firmas disponibles para enviar emails (nombre, cargo, foto, email, teléfono) con su remitente_id.',
+            inputSchema: z.object({ cliente: z.string() }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = (await idDeCliente(a.cliente))!
+            const { data, error } = await supabase
+              .from('sender_profiles')
+              .select('remitente_id:user_id, nombre:full_name, cargo:role_title, foto:photo_url, email, telefono:phone, texto_firma:signature_text')
+              .eq('workspace_id', ws)
+            if (error) throw new Error(error.message)
+            return texto(data ?? [])
+          }
+        )
+
+        server.registerTool(
           'preparar_campana',
           {
             description:
@@ -803,6 +846,7 @@ Deno.serve(
               asunto: z.string().min(1).max(200),
               contenido_html: z.string().min(1).max(20000),
               recurso_id: z.string().uuid().optional(),
+              remitente_id: z.string().uuid().optional().describe('Firma a usar (ver_perfil_remitente). Por defecto, la del usuario.'),
               filtro: FILTRO,
             }),
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
@@ -810,7 +854,7 @@ Deno.serve(
           async (a) => {
             const ws = (await idDeCliente(a.cliente))!
             const filtro = aFiltro(a.filtro)
-            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro }
+            const valores = { workspace_id: ws, name: a.nombre, subject: a.asunto, body_html: a.contenido_html, resource_id: a.recurso_id ?? null, filter: filtro, ...(a.remitente_id ? { sender_id: a.remitente_id } : {}) }
             const q = a.campana_id
               ? supabase.from('campaigns').update(valores).eq('id', a.campana_id)
               : supabase.from('campaigns').insert({ ...valores, source: 'chatgpt' })

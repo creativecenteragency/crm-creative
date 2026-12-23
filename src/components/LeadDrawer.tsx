@@ -9,6 +9,7 @@ import { useEmailTemplates } from '../hooks/useEmailTemplates'
 import { useLeadEmails } from '../hooks/useLeadEmails'
 import { useWorkspaceBranding } from '../hooks/useWorkspaceBranding'
 import { useMyWorkspaceRole, useWorkspace } from '../hooks/useAdmin'
+import { useSenders } from '../hooks/useSenders'
 import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '../lib/emailTemplate'
 import { supabase } from '../lib/supabase'
 import { leadCountsForMetrics } from '../lib/leadValidity'
@@ -37,11 +38,12 @@ export default function LeadDrawer({
   const updateLead = useUpdateLead(lead.workspace_id)
   const deleteLead = useDeleteLead(lead.workspace_id)
   const queryClient = useQueryClient()
-  const { profile } = useAuth()
+  const { profile, session } = useAuth()
   const { role: myRole } = useMyWorkspaceRole(lead.workspace_id)
   const canDelete = !!profile?.is_master || myRole === 'admin'
   const ratings: LeadRating[] = ['bueno', 'regular', 'malo']
 
+  const { data: senders } = useSenders(lead.workspace_id)
   const [status, setStatus] = useState<LeadStatus>(lead.status)
   const [lost, setLost] = useState(lead.lost_reason ?? null)
   const [rating, setRating] = useState<LeadRating | null>(lead.rating)
@@ -118,7 +120,7 @@ export default function LeadDrawer({
     if (!lead.email || !selectedTemplate) return
     setSendState('sending')
     setSendError(null)
-    const html = wrapBrandedEmail(ensureHtml(previewBody), branding, workspace?.name ?? '')
+    const html = wrapBrandedEmail(ensureHtml(previewBody), branding, workspace?.name ?? '', senders?.find((s) => s.user_id === session?.user.id))
     const { data, error } = await supabase.functions.invoke<{ sent: number }>('send-lead-email', {
       body: {
         workspace_id: lead.workspace_id,

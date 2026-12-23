@@ -34,6 +34,7 @@ import { leadQualityScore } from '../lib/leadQuality'
 import { duplicateLeadIds } from '../lib/duplicates'
 import { leadCountsForMetrics } from '../lib/leadValidity'
 import { useKommoSyncState } from '../hooks/useKommoSync'
+import { useSenders } from '../hooks/useSenders'
 import { ensureHtml, htmlToPlainText, renderTemplate, wrapBrandedEmail } from '../lib/emailTemplate'
 import { supabase } from '../lib/supabase'
 
@@ -237,7 +238,7 @@ const CORE_COLUMNS: ColumnDef[] = [
 
 export default function LeadsPage() {
   const { workspaceId } = useParams()
-  const { profile } = useAuth()
+  const { profile, session } = useAuth()
   const { role: myRole } = useMyWorkspaceRole(workspaceId)
   const canDelete = !!profile?.is_master || myRole === 'admin'
   const { data: leads, isLoading, error } = useLeads(workspaceId)
@@ -256,6 +257,7 @@ export default function LeadsPage() {
   const saveView = useSaveLeadsView(workspaceId)
   // Filtros, orden y tamaño de página viven juntos en `view` para poder guardarlos
   // como la vista del usuario. La búsqueda de texto y la página actual no se guardan.
+  const { data: senders } = useSenders(workspaceId)
   const [view, setView] = useState<LeadsView>(DEFAULT_VIEW)
   const [useCustomPageSize, setUseCustomPageSize] = useState(false)
   const { status: statusFilter, rating: ratingFilter, origin: originFilter, validity: validityFilter } = view
@@ -564,7 +566,7 @@ export default function LeadsPage() {
     setBulkEmailState('sending')
     setBulkEmailResult(null)
     const emails = targets.map((lead) => {
-      const html = wrapBrandedEmail(ensureHtml(renderTemplate(bulkTemplate.body, lead)), branding, workspace?.name ?? '')
+      const html = wrapBrandedEmail(ensureHtml(renderTemplate(bulkTemplate.body, lead)), branding, workspace?.name ?? '', senders?.find((s) => s.user_id === session?.user.id))
       return {
         to: lead.email!,
         subject: renderTemplate(bulkTemplate.subject, lead),
