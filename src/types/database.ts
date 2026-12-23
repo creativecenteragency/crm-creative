@@ -238,6 +238,33 @@ export type SentFile = {
   note: string | null
   user_id: string | null
   source: string
+  resource_send_id: string | null
+  created_at: string
+}
+
+export type ResourceKind = 'ebook' | 'brief' | 'caso' | 'novedad' | 'presentacion' | 'otro'
+
+export type Resource = {
+  id: string
+  workspace_id: string
+  title: string
+  kind: ResourceKind
+  description: string | null
+  tags: string[]
+  url: string
+  file_path: string | null
+  email_subject: string | null
+  email_body: string | null
+  created_at: string
+}
+
+export type ResourceSend = {
+  token: string
+  workspace_id: string
+  resource_id: string
+  lead_id: string
+  first_opened_at: string | null
+  opens: number
   created_at: string
 }
 
@@ -410,6 +437,18 @@ export type Database = {
         Update: Partial<SentFile>
         Relationships: []
       }
+      resources: {
+        Row: Resource
+        Insert: Partial<Resource> & { workspace_id: string; title: string; url: string }
+        Update: Partial<Resource>
+        Relationships: []
+      }
+      resource_sends: {
+        Row: ResourceSend
+        Insert: Partial<ResourceSend>
+        Update: Partial<ResourceSend>
+        Relationships: []
+      }
       lead_notes: {
         Row: LeadNote
         Insert: Partial<LeadNote> & { lead_id: string; workspace_id: string; body: string }
@@ -443,6 +482,10 @@ export type Database = {
     }
     Views: Record<string, never>
     Functions: {
+      open_resource: {
+        Args: { p_token: string }
+        Returns: string | null
+      }
       assign_lead_call: {
         Args: { p_call: string; p_lead: string }
         Returns: void

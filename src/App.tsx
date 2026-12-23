@@ -6,6 +6,8 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import SetPassword from './pages/SetPassword'
 import OAuthConsent from './pages/OAuthConsent'
+import OpenResourcePage from './pages/OpenResourcePage'
+import ResourcesPage from './pages/ResourcesPage'
 import TodayPage from './pages/TodayPage'
 import LeadsPage from './pages/LeadsPage'
 import KanbanPage from './pages/KanbanPage'
@@ -36,6 +38,18 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/oauth/consent" element={<OAuthConsent />} />
+      <Route path="/r/:token" element={<OpenResourcePage />} />
+
+      <Route
+        path="/w/:workspaceId/recursos"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <ResourcesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/"

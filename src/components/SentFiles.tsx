@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { formatDay, localDate } from '../lib/dates'
 import type { SentFile, SentFileKind } from '../types/database'
+import SendResource from './SendResource'
 
 const KINDS: Record<SentFileKind, string> = {
   propuesta: 'Propuesta',
@@ -54,8 +55,35 @@ export default function SentFiles({ workspaceId, leadId, clientId }: { workspace
     },
   })
 
+  const { data: sends = [] } = useQuery({
+    queryKey: ['resource-sends', leadId],
+    enabled: Boolean(leadId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from('resource_sends').select('*').eq('lead_id', leadId!)
+      if (error) throw error
+      return data
+    },
+  })
+
+  function opened(f: SentFile): string | null {
+    const send = sends.find((s) => s.token === f.resource_send_id)
+    if (!send) return null
+    return send.first_opened_at ? `Abierto el ${formatDay(new Date(send.first_opened_at).toLocaleDateString('en-CA'))}` : 'Sin abrir'
+  }
+
   return (
     <div className="space-y-3">
+      {leadId && (
+        <SendResource
+          workspaceId={workspaceId}
+          leadId={leadId}
+          onSent={() => {
+            queryClient.invalidateQueries({ queryKey: key })
+            queryClient.invalidateQueries({ queryKey: ['resource-sends', leadId] })
+            queryClient.invalidateQueries({ queryKey: ['lead-interactions'] })
+          }}
+        />
+      )}
       {files.length === 0 ? (
         <p className="text-sm text-slate-400">Todavía no hay propuestas ni archivos registrados.</p>
       ) : (
@@ -74,6 +102,7 @@ export default function SentFiles({ workspaceId, leadId, clientId }: { workspace
               <p className="text-xs text-slate-500">
                 {KINDS[f.kind]} · {formatDay(f.sent_on)}
                 {f.note && ` · ${f.note}`}
+                {opened(f) && ` · ${opened(f)}`}
               </p>
             </li>
           ))}

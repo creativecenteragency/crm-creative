@@ -60,7 +60,7 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.10.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.11.0' })
 
         async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
           const { data } = await supabase
@@ -585,6 +585,63 @@ Deno.serve(
             const { data: llamadas } = await q
             const { data: opps } = await supabase.from('opportunities').select('id, title, stage, amount, currency, next_contact_at').eq('client_id', a.id)
             return texto({ ...c, llamadas: llamadas ?? [], oportunidades: opps ?? [], envios: await enviosDe('client_id', a.id) })
+          }
+        )
+
+        server.registerTool(
+          'listar_recursos',
+          {
+            description:
+              'Biblioteca de recursos de marketing (ebooks, briefs, casos, novedades) que se pueden enviar a leads por email: id, nombre, tipo, descripción, etiquetas y link.',
+            inputSchema: z.object({ cliente: z.string().describe('Nombre del workspace, ej: Creative Center') }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const ws = await idDeCliente(a.cliente)
+            const { data, error } = await supabase
+              .from('resources')
+              .select('id, title, kind, description, tags, url, email_subject, email_body')
+              .eq('workspace_id', ws!)
+              .order('created_at', { ascending: false })
+            if (error) throw new Error(error.message)
+            return texto(data ?? [])
+          }
+        )
+
+        server.registerTool(
+          'enviar_recurso',
+          {
+            description:
+              'Envía por email un recurso de la biblioteca a un lead. SIEMPRE llamar primero con confirmado=false, mostrarle al usuario destinatario, asunto y texto, y solo si lo aprueba volver a llamar con confirmado=true. Las respuestas llegan a la casilla de la agencia. El envío queda en el historial del lead.',
+            inputSchema: z.object({
+              lead_id: z.string().uuid(),
+              recurso_id: z.string().uuid(),
+              asunto: z.string().max(200).optional(),
+              mensaje: z.string().max(4000).optional().describe('Texto del email; {nombre} se reemplaza por el nombre del lead. El botón al recurso se agrega solo.'),
+              confirmado: z.boolean().default(false),
+            }),
+            annotations: { destructiveHint: true, openWorldHint: true },
+          },
+          async (a) => {
+            const { data: lead } = await supabase.from('leads').select('workspace_id, first_name, email').eq('id', a.lead_id).maybeSingle()
+            if (!lead) throw new Error('No encontré ese lead (o no tenés acceso).')
+            if (!lead.email) throw new Error('El lead no tiene email.')
+            const { data: r } = await supabase.from('resources').select('*').eq('id', a.recurso_id).eq('workspace_id', lead.workspace_id).maybeSingle()
+            if (!r) throw new Error('No encontré ese recurso.')
+            const fill = (t: string) => t.replace(/\{nombre\}/gi, (lead.first_name ?? '').trim())
+            const asunto = fill(a.asunto || r.email_subject || r.title)
+            const mensaje = fill(a.mensaje || r.email_body || `Hola {nombre}, te comparto ${r.title}.`)
+            if (!a.confirmado) {
+              return texto({ enviado: false, vista_previa: { para: lead.email, asunto, mensaje, recurso: r.title }, siguiente: 'Pedí aprobación y volvé a llamar con confirmado=true.' })
+            }
+            const { error } = await supabase.functions.invoke('send-lead-email', {
+              body: { workspace_id: lead.workspace_id, lead_id: a.lead_id, resource_id: a.recurso_id, subject: asunto, message: mensaje },
+            })
+            if (error) {
+              const detalle = await (error as any).context?.text?.().catch(() => '')
+              throw new Error('No se pudo enviar: ' + (detalle || error.message))
+            }
+            return texto({ enviado: true, para: lead.email, asunto })
           }
         )
 

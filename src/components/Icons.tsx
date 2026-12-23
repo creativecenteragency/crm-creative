@@ -97,3 +97,11 @@ export const IconLogOut = ({ className }: { className?: string }) => (
     <line x1="21" y1="12" x2="9" y2="12" />
   </Svg>
 )
+
+export function IconBook({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 2h14v-4" />
+    </svg>
+  )
+}
