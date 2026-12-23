@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useLeads } from '../hooks/useLeads'
+import { useClients } from '../hooks/useClients'
 import { formatDay } from '../lib/dates'
 import type { Lead, LeadCall } from '../types/database'
 
@@ -10,10 +11,11 @@ function leadLabel(l: Lead): string {
   return l.profile?.company ? `${name} · ${l.profile.company}` : name
 }
 
-// Llamadas con leads (de Granola) que no se pudieron vincular solas. Solo aparece si hay alguna.
+// Llamadas con leads o clientes (de Granola) que no se pudieron vincular solas. Solo aparece si hay alguna.
 export default function PendingCalls({ workspaceId }: { workspaceId: string }) {
   const queryClient = useQueryClient()
   const { data: leads = [] } = useLeads(workspaceId)
+  const { data: clients = [] } = useClients(workspaceId)
   const [choice, setChoice] = useState<Record<string, string>>({})
 
   const { data: calls = [] } = useQuery({
@@ -34,6 +36,11 @@ export default function PendingCalls({ workspaceId }: { workspaceId: string }) {
     mutationFn: async ({ call, action }: { call: LeadCall; action: 'assign' | 'create' | 'discard' }) => {
       if (action === 'discard') {
         const { error } = await supabase.from('lead_calls').update({ status: 'descartada' }).eq('id', call.id)
+        if (error) throw error
+        return
+      }
+      if (call.kind === 'cliente') {
+        const { error } = await supabase.from('lead_calls').update({ client_id: choice[call.id], status: 'asignada' }).eq('id', call.id)
         if (error) throw error
         return
       }
@@ -69,7 +76,7 @@ export default function PendingCalls({ workspaceId }: { workspaceId: string }) {
     <section className="rounded-xl border-2 border-amber-300 bg-amber-50 shadow-sm">
       <div className="border-b border-amber-200 px-4 py-3">
         <h2 className="font-display text-sm font-semibold text-brand-carbon">Llamadas sin asignar ({calls.length})</h2>
-        <p className="text-xs text-amber-800">No coincidieron con un único lead. Elegí a cuál corresponden.</p>
+        <p className="text-xs text-amber-800">No coincidieron con un único lead o cliente. Elegí a cuál corresponden.</p>
       </div>
       <ul className="divide-y divide-amber-200">
         {calls.map((call) => (
@@ -95,14 +102,20 @@ export default function PendingCalls({ workspaceId }: { workspaceId: string }) {
                 onChange={(e) => setChoice((c) => ({ ...c, [call.id]: e.target.value }))}
                 className="min-w-0 max-w-full flex-1 rounded-md border border-brand-line bg-white px-2 py-1.5 text-xs"
               >
-                <option value="">Elegí el lead…</option>
-                {leads
-                  .filter((l) => !l.is_spam)
-                  .map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {leadLabel(l)}
-                    </option>
-                  ))}
+                <option value="">{call.kind === 'cliente' ? 'Elegí el cliente…' : 'Elegí el lead…'}</option>
+                {call.kind === 'cliente'
+                  ? clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))
+                  : leads
+                      .filter((l) => !l.is_spam)
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {leadLabel(l)}
+                        </option>
+                      ))}
               </select>
               <button
                 type="button"
@@ -112,14 +125,16 @@ export default function PendingCalls({ workspaceId }: { workspaceId: string }) {
               >
                 Asignar
               </button>
-              <button
-                type="button"
-                disabled={resolve.isPending}
-                onClick={() => resolve.mutate({ call, action: 'create' })}
-                className="rounded-md border border-brand-line bg-white px-3 py-1.5 text-xs"
-              >
-                Crear lead nuevo
-              </button>
+              {call.kind !== 'cliente' && (
+                <button
+                  type="button"
+                  disabled={resolve.isPending}
+                  onClick={() => resolve.mutate({ call, action: 'create' })}
+                  className="rounded-md border border-brand-line bg-white px-3 py-1.5 text-xs"
+                >
+                  Crear lead nuevo
+                </button>
+              )}
               <button
                 type="button"
                 disabled={resolve.isPending}

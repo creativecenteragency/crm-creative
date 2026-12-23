@@ -60,7 +60,17 @@ Deno.serve(
     async (req, { supabase }) => {
       // Un servidor nuevo por pedido: las Edge Functions no guardan estado.
       const handler = createMcpHandler(() => {
-        const server = new McpServer({ name: 'crm-creative', version: '0.9.0' })
+        const server = new McpServer({ name: 'crm-creative', version: '0.10.0' })
+
+        async function enviosDe(columna: 'lead_id' | 'client_id', id: string) {
+          const { data } = await supabase
+            .from('sent_files')
+            .select('id, kind, title, url, sent_on, channel, note')
+            .eq(columna, id)
+            .order('sent_on', { ascending: false })
+            .limit(30)
+          return data ?? []
+        }
 
         async function clientes() {
           const { data, error } = await supabase.from('workspaces').select('id, name, stages').order('name')
@@ -164,7 +174,7 @@ Deno.serve(
               .eq('lead_id', id)
               .order('meeting_at', { ascending: false })
               .limit(10)
-            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, ficha: data.profile ?? {}, historial: historial ?? [], notas: notas ?? [], llamadas: llamadas ?? [] })
+            return texto({ ...resumirLead(data, nombres), consulta: data.message ?? data.inquiry_type, ficha: data.profile ?? {}, historial: historial ?? [], notas: notas ?? [], llamadas: llamadas ?? [], envios: await enviosDe('lead_id', id) })
           }
         )
 
@@ -548,6 +558,78 @@ Deno.serve(
             proximo_contacto: o.next_contact_at,
           }
         }
+
+        server.registerTool(
+          'ver_cliente',
+          {
+            description:
+              'Contexto completo de un cliente de la cartera por su id (usar cartera_clientes para obtenerlo): datos, llamadas con sus notas completas (de Granola), oportunidades y propuestas/archivos enviados. Para ver llamadas más viejas usar antes_de.',
+            inputSchema: z.object({
+              id: z.string().uuid(),
+              cantidad: z.number().int().min(1).max(10).default(3).describe('Cuántas llamadas traer, de la más reciente hacia atrás'),
+              antes_de: FECHA.optional(),
+            }),
+            annotations: { readOnlyHint: true },
+          },
+          async (a) => {
+            const { data: c, error } = await supabase.from('clients').select('*').eq('id', a.id).maybeSingle()
+            if (error) throw new Error(error.message)
+            if (!c) throw new Error('No encontré ese cliente (o no tenés acceso).')
+            let q = supabase
+              .from('lead_calls')
+              .select('title, meeting_at, summary, notes, tasks, participants, note_url')
+              .eq('client_id', a.id)
+              .order('meeting_at', { ascending: false })
+              .limit(a.cantidad ?? 3)
+            if (a.antes_de) q = q.lt('meeting_at', a.antes_de)
+            const { data: llamadas } = await q
+            const { data: opps } = await supabase.from('opportunities').select('id, title, stage, amount, currency, next_contact_at').eq('client_id', a.id)
+            return texto({ ...c, llamadas: llamadas ?? [], oportunidades: opps ?? [], envios: await enviosDe('client_id', a.id) })
+          }
+        )
+
+        server.registerTool(
+          'registrar_envio',
+          {
+            description:
+              'Registra una propuesta, presupuesto, presentación o archivo que se le envió a un lead o a un cliente (indicar lead_id o cliente_id, no ambos). Guarda el nombre y el link (Drive u otro); no sube el archivo. En leads también queda en el historial.',
+            inputSchema: z.object({
+              lead_id: z.string().uuid().optional(),
+              cliente_id: z.string().uuid().optional().describe('Id de un cliente de la cartera'),
+              titulo: z.string().min(1).max(200).describe('Qué se envió, ej: Propuesta redes + paid media'),
+              tipo: z.enum(['propuesta', 'presupuesto', 'presentacion', 'archivo']).default('propuesta'),
+              link: z.string().max(1000).optional(),
+              fecha: FECHA.optional().describe('Fecha de envío; por defecto hoy'),
+              canal: z.enum(['whatsapp', 'email', 'llamada', 'reunion', 'instagram', 'linkedin', 'otro']).optional(),
+              nota: z.string().max(1000).optional().describe('Ej: montos o condiciones'),
+            }),
+          },
+          async (a) => {
+            if (!a.lead_id === !a.cliente_id) throw new Error('Indicá lead_id o cliente_id (solo uno).')
+            const { data: destino } = a.lead_id
+              ? await supabase.from('leads').select('workspace_id').eq('id', a.lead_id).maybeSingle()
+              : await supabase.from('clients').select('workspace_id').eq('id', a.cliente_id!).maybeSingle()
+            if (!destino) throw new Error('No encontré ese lead o cliente (o no tenés acceso).')
+            const { data, error } = await supabase
+              .from('sent_files')
+              .insert({
+                workspace_id: destino.workspace_id,
+                lead_id: a.lead_id ?? null,
+                client_id: a.cliente_id ?? null,
+                title: a.titulo,
+                kind: a.tipo ?? 'propuesta',
+                url: a.link ?? null,
+                ...(a.fecha ? { sent_on: a.fecha } : {}),
+                channel: a.canal ?? null,
+                note: a.nota ?? null,
+                source: 'mcp',
+              })
+              .select('id, title, sent_on')
+              .single()
+            if (error) throw new Error(error.message)
+            return texto({ registrado: true, ...data })
+          }
+        )
 
         server.registerTool(
           'cartera_clientes',

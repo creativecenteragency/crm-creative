@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { Client, ClientAudience, ClientStatus, Currency, Opportunity } from '../types/database'
 import TagInput from './TagInput'
+import CallList from './CallList'
+import SentFiles from './SentFiles'
 import { CLIENT_STATUS_LABEL, FEE_SERVICE_SUGGESTIONS, ONESHOT_SUGGESTIONS } from '../lib/clientFields'
 import { formatMoney, useDeleteClient, useSaveClient } from '../hooks/useClients'
 import { OPP_STAGES } from './OpportunityModal'
@@ -215,6 +217,18 @@ export default function ClientModal({
                 </ul>
               )}
             </div>
+          )}
+          {client && (
+            <>
+              <div className="border-t border-brand-line pt-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-brand-gray">Llamadas</p>
+                <CallList column="client_id" id={client.id} />
+              </div>
+              <div className="border-t border-brand-line pt-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-brand-gray">Propuestas y archivos enviados</p>
+                <SentFiles workspaceId={workspaceId} clientId={client.id} />
+              </div>
+            </>
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>

@@ -208,6 +208,8 @@ export type LeadCall = {
   external_id: string
   lead_id: string | null
   status: 'pendiente' | 'asignada' | 'descartada'
+  kind: 'lead' | 'cliente'
+  client_id: string | null
   title: string
   lead_name: string | null
   meeting_at: string
@@ -218,6 +220,24 @@ export type LeadCall = {
   participants: string[]
   attendee_emails: string[]
   next_contact: string | null
+  created_at: string
+}
+
+export type SentFileKind = 'propuesta' | 'presupuesto' | 'presentacion' | 'archivo'
+
+export type SentFile = {
+  id: string
+  workspace_id: string
+  lead_id: string | null
+  client_id: string | null
+  title: string
+  kind: SentFileKind
+  url: string | null
+  sent_on: string
+  channel: string | null
+  note: string | null
+  user_id: string | null
+  source: string
   created_at: string
 }
 
@@ -382,6 +402,12 @@ export type Database = {
         Row: LeadCall
         Insert: Partial<LeadCall> & { workspace_id: string; external_id: string; title: string; meeting_at: string }
         Update: Partial<LeadCall>
+        Relationships: []
+      }
+      sent_files: {
+        Row: SentFile
+        Insert: Partial<SentFile> & { workspace_id: string; title: string }
+        Update: Partial<SentFile>
         Relationships: []
       }
       lead_notes: {
