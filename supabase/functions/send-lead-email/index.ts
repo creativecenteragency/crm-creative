@@ -53,7 +53,7 @@ function wrapBrandedEmail(
 
   const headerInner = logoUrl
     ? `<img src="${logoUrl}" alt="${workspaceName}" style="display:block; max-height:44px; max-width:240px;" />`
-    : `<span style="color:#ffffff; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
+    : `<span style="color:${color === accentColor(color) ? '#ffffff' : '#151515'}; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
 
   const signatureBlock =
     signatureName || signatureRole
@@ -62,7 +62,7 @@ function wrapBrandedEmail(
             <p style="margin:0; font-size:14px; line-height:1.6; color:#151515; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
               ${signatureName ? `<strong>${signatureName}</strong><br/>` : ''}
               ${signatureRole ? `<span style="color:#7d7b78;">${signatureRole}</span><br/>` : ''}
-              <span style="color:${color}; font-weight:600;">${workspaceName}</span>
+              <span style="color:${accentColor(color)}; font-weight:600;">${workspaceName}</span>
             </p>
           </td></tr></table>
         </td></tr>`
@@ -98,6 +98,14 @@ function wrapBrandedEmail(
 </html>`
 }
 
+// Un color de marca muy claro (ej. blanco) no sirve para botones ni texto sobre blanco.
+function accentColor(color: string | null | undefined): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? '')
+  if (!m) return '#f98105'
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16))
+  return 0.299 * r + 0.587 * g + 0.114 * b > 200 ? '#f98105' : color!
+}
+
 // Envía una campaña en tandas. Con test=true manda una sola prueba al usuario, sin registrar nada.
 // deno-lint-ignore no-explicit-any
 async function sendCampaign(admin: any, o: any): Promise<Response> {
@@ -111,7 +119,7 @@ async function sendCampaign(admin: any, o: any): Promise<Response> {
   function compose(firstName: string, link: string | null, unsubscribeLink: string) {
     const fill = (t: string) => t.replace(/\{nombre\}/gi, firstName)
     const button = link && resource
-      ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:${branding?.primary_color || '#f98105'};color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${escapeHtml(resource.title)}</a></p>`
+      ? `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;background:${accentColor(branding?.primary_color)};color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600">Ver ${escapeHtml(resource.title)}</a></p>`
       : ''
     const footer = `<p style="margin-top:28px;font-size:12px;color:#999">¿No querés recibir más estos correos? <a href="${unsubscribeLink}" style="color:#999">Darme de baja</a></p>`
     const inner = fill(c.body_html) + button + footer

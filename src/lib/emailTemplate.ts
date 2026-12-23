@@ -54,6 +54,14 @@ export function htmlToPlainText(html: string): string {
     .trim()
 }
 
+// Un color de marca muy claro (ej. blanco) no sirve para botones ni texto sobre blanco.
+export function accentColor(color: string | null | undefined): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? '')
+  if (!m) return '#f98105'
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16))
+  return 0.299 * r + 0.587 * g + 0.114 * b > 200 ? '#f98105' : color!
+}
+
 // Layout compartido por todos los emails que salen del CRM (leads, digests,
 // avisos de cuenta). Usa tablas en vez de flex/grid porque Outlook de escritorio
 // solo renderiza bien ese modelo — es la forma estándar de maquetar HTML de
@@ -71,7 +79,7 @@ export function wrapBrandedEmail(
 
   const headerInner = logoUrl
     ? `<img src="${logoUrl}" alt="${workspaceName}" style="display:block; max-height:44px; max-width:240px;" />`
-    : `<span style="color:#ffffff; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
+    : `<span style="color:${color === accentColor(color) ? '#ffffff' : '#151515'}; font-size:20px; font-weight:700; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${workspaceName}</span>`
 
   const signatureBlock =
     signatureName || signatureRole
@@ -80,7 +88,7 @@ export function wrapBrandedEmail(
             <p style="margin:0; font-size:14px; line-height:1.6; color:#151515; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
               ${signatureName ? `<strong>${signatureName}</strong><br/>` : ''}
               ${signatureRole ? `<span style="color:#7d7b78;">${signatureRole}</span><br/>` : ''}
-              <span style="color:${color}; font-weight:600;">${workspaceName}</span>
+              <span style="color:${accentColor(color)}; font-weight:600;">${workspaceName}</span>
             </p>
           </td></tr></table>
         </td></tr>`

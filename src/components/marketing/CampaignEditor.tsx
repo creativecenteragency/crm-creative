@@ -5,7 +5,7 @@ import { useAudience, useMarketingTags } from '../../hooks/useMarketing'
 import { useResources } from '../../hooks/useResources'
 import { useWorkspaceBranding } from '../../hooks/useWorkspaceBranding'
 import { useWorkspace } from '../../hooks/useAdmin'
-import { ensureHtml, wrapBrandedEmail } from '../../lib/emailTemplate'
+import { accentColor, ensureHtml, wrapBrandedEmail } from '../../lib/emailTemplate'
 import type { AudienceFilter, Campaign } from '../../types/database'
 import AudiencePicker from './AudiencePicker'
 
@@ -39,7 +39,7 @@ export default function CampaignEditor({
   const resource = resources.find((r) => r.id === resourceId)
 
   const button = resource
-    ? `<p style="margin:24px 0"><span style="display:inline-block;background:${branding?.primary_color || '#f98105'};color:#fff;padding:11px 20px;border-radius:8px;font-weight:600">Ver ${resource.title.replace(/</g, '&lt;')}</span></p>`
+    ? `<p style="margin:24px 0"><span style="display:inline-block;background:${accentColor(branding?.primary_color)};color:#fff;padding:11px 20px;border-radius:8px;font-weight:600">Ver ${resource.title.replace(/</g, '&lt;')}</span></p>`
     : ''
   const preview = wrapBrandedEmail(
     ensureHtml(body).replace(/\{nombre\}/gi, 'Ana') + button + '<p style="font-size:12px;color:#999">¿No querés recibir más estos correos? Darme de baja</p>',
